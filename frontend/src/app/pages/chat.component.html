@@ -1,0 +1,1054 @@
+<div class="app" [class.chat-open]="selected && view === 'chats'" [class.no-sidebar]="view !== 'chats'" [class.chats-view]="view === 'chats'">
+  <!-- Desktop top bar (≥901px only; hidden on mobile, where the sidebar-top
+       and chat-header below are used instead). Brand left, selected
+       conversation in the middle, actions — including the own avatar and
+       the new-chat pencil — at the top right. -->
+  <header class="topbar" *ngIf="view === 'chats'">
+    <div class="topbar-brand">
+      <span class="logo-tile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z" fill="#0B4D2E"/><circle cx="7.5" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="12" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="16.5" cy="10" r="1.4" fill="#DCE9DE"/></svg></span>
+      <span class="logo-text">Re-Stone Chat</span>
+    </div>
+    <div class="topbar-conv" *ngIf="selected">
+      <span class="avatar" style="width:44px;height:44px;font-size:15px;" [style.background]="displayGradient(selected)" [style.color]="displayTextColor(selected)">
+        {{ displayInitials(selected) }}
+        <span class="presence" *ngIf="selected.kind === 'private'" [class.online]="isOnline(selected)" [class.offline]="!isOnline(selected)"></span>
+      </span>
+      <div class="chat-header-main">
+        <div class="chat-header-name">{{ displayName(selected) }}</div>
+        <div class="chat-header-sub">{{ headerSubtitle(selected) }}</div>
+      </div>
+    </div>
+    <div class="topbar-spacer" *ngIf="!selected"></div>
+    <div class="topbar-actions">
+      <ng-container *ngIf="selected">
+        <span class="call-menu-wrap">
+          <button class="call-pill" (click)="toggleCallMenu()" aria-label="Call options"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> Call</button>
+          <div class="call-menu topbar-call-menu" *ngIf="callMenuOpen">
+            <button (click)="closeMenus(); openCall('voice', selected, null)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> Voice call</button>
+            <button *ngIf="videoCallsEnabled()" (click)="closeMenus(); openCall('video', selected, null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg> Video call</button>
+          </div>
+        </span>
+        <button class="info-btn" (click)="toggleDetails()" aria-label="Chat details">i</button>
+      </ng-container>
+      <button class="admin-console-btn topbar-admin-btn" *ngIf="isAdminOrSuper()" (click)="openAdminConsole()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg> Admin console</button>
+      <button class="icon-btn" (click)="openNewChat()" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      <span class="avatar-menu-wrap" *ngIf="me">
+        <button class="me-avatar-btn" (click)="toggleAvatarMenu()" aria-label="Your account menu">
+          <span class="avatar" [style.background]="memberGradient(me)" [style.color]="memberTextColor(me)">{{ initials(me.fullName) }}</span>
+        </button>
+        <div class="avatar-menu topbar-avatar-menu" *ngIf="avatarMenuOpen && me">
+          <div class="menu-head"><b>{{ me.fullName }}</b><span>Signed in · {{ me.login }}</span></div>
+          <button (click)="openViewFromMenu('family')">Members</button>
+          <button (click)="openViewFromMenu('photos')">Photos</button>
+          <button (click)="openViewFromMenu('calls')">Calls</button>
+          <button (click)="openViewFromMenu('settings')">Settings</button>
+          <button *ngIf="isAdminOrSuper()" (click)="openAdminConsole()">Admin console</button>
+          <button class="danger" (click)="signOut()">Sign out</button>
+        </div>
+      </span>
+    </div>
+  </header>
+  <aside class="sidebar" *ngIf="view === 'chats'">
+    <div class="sidebar-top">
+      <span class="logo-tile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z" fill="#0B4D2E"/><circle cx="7.5" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="12" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="16.5" cy="10" r="1.4" fill="#DCE9DE"/></svg></span>
+      <span class="logo-text">Re-Stone Chat</span>
+      <button class="icon-btn" (click)="openNewChat()" title="New chat" aria-label="New chat"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>
+      <button class="me-avatar-btn" (click)="toggleAvatarMenu()" aria-label="Your account menu" *ngIf="me">
+        <span class="avatar" [style.background]="memberGradient(me)" [style.color]="memberTextColor(me)">{{ initials(me.fullName) }}</span>
+      </button>
+      <div class="avatar-menu" *ngIf="avatarMenuOpen && me">
+        <div class="menu-head"><b>{{ me.fullName }}</b><span>Signed in · {{ me.login }}</span></div>
+        <button (click)="openViewFromMenu('family')">Members</button>
+        <button (click)="openViewFromMenu('photos')">Photos</button>
+        <button (click)="openViewFromMenu('calls')">Calls</button>
+        <button (click)="openViewFromMenu('settings')">Settings</button>
+        <button *ngIf="isAdminOrSuper()" (click)="openAdminConsole()">Admin console</button>
+        <button class="danger" (click)="signOut()">Sign out</button>
+      </div>
+    </div>
+    <button class="admin-console-btn" *ngIf="isAdminOrSuper()" (click)="openAdminConsole()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg> Admin console</button>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <input placeholder="Search rooms or people" [(ngModel)]="search" (ngModelChange)="onSearchChange()" />
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" [class.active]="tab === 'all'" (click)="tab = 'all'; onTabChange()">All</button>
+      <button class="tab" [class.active]="tab === 'private'" (click)="tab = 'private'; onTabChange()">Direct</button>
+      <button class="tab" [class.active]="tab === 'groups'" (click)="tab = 'groups'; onTabChange()">Groups</button>
+    </div>
+    <div class="chat-list">
+      <p class="empty" *ngIf="conversations.length === 0" style="padding: 24px 12px;">
+        No chats yet. Search for someone to start a private chat, or ask to be added to a group.
+      </p>
+      <button class="chat-row" *ngFor="let conv of conversations" [class.active]="selected?.id === conv.id" (click)="selectConversation(conv)">
+        <span class="avatar" style="width:48px;height:48px;font-size:15px;" [style.background]="displayGradient(conv)" [style.color]="displayTextColor(conv)">
+          {{ displayInitials(conv) }}
+          <span class="presence" *ngIf="conv.kind === 'private'" [class.online]="isOnline(conv)" [class.offline]="!isOnline(conv)"></span>
+        </span>
+        <span class="chat-row-main">
+          <span class="chat-row-top">
+            <span class="chat-row-name">{{ displayName(conv) }}</span>
+            <span class="chat-row-time" *ngIf="conv.lastMessage">{{ timeLabel(conv.lastMessage.createdAt) }}</span>
+          </span>
+          <span class="chat-row-preview"><b *ngIf="conv.lastMessage && conv.lastMessage.senderId === me?.id">You: </b><b *ngIf="conv.kind === 'group' && conv.lastMessage && conv.lastMessage.senderId !== me?.id">{{ conv.lastMessage.senderName }}: </b>{{ previewText(conv) }}</span>
+        </span>
+        <span class="chat-row-side">
+          <span class="unread-badge" *ngIf="conv.unreadCount > 0">{{ conv.unreadCount }}</span>
+          <span class="ticks" *ngIf="conv.unreadCount === 0 && conv.lastMessage && conv.lastMessage.senderId === me?.id">✓✓</span>
+        </span>
+      </button>
+    </div>
+    <button class="new-chat-btn" (click)="openNewChat()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-5.5 6.5-5.5s6.5 1.9 6.5 5.5"/><path d="M18 8v6M15 11h6"/></svg> New group chat</button>
+  </aside>
+
+  <main class="chat chats-main" *ngIf="view === 'chats'">
+    <ng-container *ngIf="selected; else noChat">
+      <header class="chat-header">
+        <button class="icon-btn plain back-btn" (click)="backToList()" aria-label="Back to chats">←</button>
+        <span class="avatar" style="width:44px;height:44px;font-size:15px;" [style.background]="displayGradient(selected)" [style.color]="displayTextColor(selected)">
+          {{ displayInitials(selected) }}
+          <span class="presence" *ngIf="selected.kind === 'private'" [class.online]="isOnline(selected)" [class.offline]="!isOnline(selected)"></span>
+        </span>
+        <div class="chat-header-main">
+          <div class="chat-header-name">{{ displayName(selected) }}</div>
+          <div class="chat-header-sub">{{ headerSubtitle(selected) }}</div>
+        </div>
+        <button class="call-pill" (click)="toggleCallMenu()" aria-label="Call options"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> Call</button>
+        <button class="info-btn" (click)="toggleDetails()" aria-label="Chat details">i</button>
+        <div class="call-menu" *ngIf="callMenuOpen">
+          <button (click)="closeMenus(); openCall('voice', selected, null)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> Voice call</button>
+          <button *ngIf="videoCallsEnabled()" (click)="closeMenus(); openCall('video', selected, null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg> Video call</button>
+        </div>
+      </header>
+
+      <div class="call-banner" *ngIf="activeGroupCallForSelected && !activeCall && !activeGroupCall && !incomingCall && !incomingGroupCall">
+        <span>A group {{ activeGroupCallForSelected.kind }} call is in progress in this chat.</span>
+        <button class="btn-primary" (click)="joinGroupCallFromBanner()">Join call</button>
+      </div>
+
+      <div class="messages" #messagesEl>
+        <p class="empty" *ngIf="messages.length === 0" style="padding: 32px 12px;">
+          No messages yet. Say hello.
+        </p>
+        <ng-container *ngFor="let msg of messages; let i = index">
+          <div class="date-divider" *ngIf="i === 0 || dayKey(msg.createdAt) !== dayKey(messages[i - 1].createdAt)">
+            <span>{{ dayLabel(msg.createdAt) }}</span>
+          </div>
+          <div class="msg-row" [class.mine]="msg.senderId === me?.id" [class.grouped]="isGrouped(i)">
+            <span class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i)" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)">{{ initials(msg.senderName) }}</span>
+            <span class="avatar msg-avatar spacer" *ngIf="msg.senderId !== me?.id && isGrouped(i)"></span>
+            <div class="bubble-wrap">
+              <div class="bubble" [class.emoji-only]="msg.kind === 'text' && isEmojiOnly(msg.body)" [class.bubble-photo]="msg.kind === 'photo'">
+                <div class="bubble-head" *ngIf="!(msg.kind === 'text' && isEmojiOnly(msg.body))">
+                  <span class="bubble-name" *ngIf="msg.senderId === me?.id">You</span>
+                  <span class="bubble-name" *ngIf="msg.senderId !== me?.id">{{ msg.senderName }}</span>
+                  <span class="bubble-time">{{ timeLabel(msg.createdAt) }} <span class="ticks" *ngIf="msg.senderId === me?.id">{{ seenTicks(msg) }}</span></span>
+                </div>
+                <ng-container *ngIf="msg.kind === 'photo' && msg.photoUrl">
+                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" (click)="openPhotoOverlay(msg.photoUrl)" />
+                  <span class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)">Photo could not be loaded.</span>
+                </ng-container>
+                <span *ngIf="msg.body" [class.photo-caption]="msg.kind === 'photo'">{{ msg.body }}</span>
+              </div>
+              <div class="reactions" *ngIf="msg.reactions.length > 0">
+                <button class="reaction-pill" *ngFor="let r of msg.reactions" [class.mine]="r.mine" (click)="toggleReaction(msg, r.emoji)">{{ r.emoji }}<span>{{ r.count }}</span></button>
+              </div>
+            </div>
+            <button class="react-add" (click)="reactMenuFor = reactMenuFor === msg.id ? null : msg.id; reportMenuFor = null" aria-label="Add reaction">😊</button>
+            <div class="react-menu" *ngIf="reactMenuFor === msg.id">
+              <button *ngFor="let e of reactEmojis" (click)="toggleReaction(msg, e)">{{ e }}</button>
+            </div>
+            <button class="msg-menu-btn" (click)="reportMenuFor = reportMenuFor === msg.id ? null : msg.id; reactMenuFor = null" aria-label="Message actions">⋯</button>
+            <div class="msg-menu" *ngIf="reportMenuFor === msg.id">
+              <button (click)="openReportDialog(msg)">Report message</button>
+            </div>
+          </div>
+        </ng-container>
+      </div>
+
+      <div class="composer-zone">
+        <div class="photo-preview" *ngIf="photoDataUrl">
+          <img [src]="photoDataUrl" alt="Photo to send" />
+          <span>{{ photoName }}</span>
+          <button (click)="clearPhoto()">Remove</button>
+        </div>
+        <div class="composer-row">
+          <input type="file" #photoInput accept="image/png,image/jpeg,image/webp,image/gif" hidden (change)="onPhotoPicked($event)" />
+          <button class="attach-btn" (click)="photoInput.click()" aria-label="Add a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 12-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 4.4a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L15 7.5"/></svg></button>
+          <div class="input-pill">
+            <button class="emoji-btn" (click)="toggleEmojiPicker()" aria-label="Emoji picker">😊</button>
+            <textarea rows="1" [placeholder]="'Write a message to ' + displayName(selected) + '…'" [(ngModel)]="composerText" (keydown)="onComposerKey($event)"></textarea>
+          </div>
+          <button class="send-btn" (click)="sendMessage()" [disabled]="sending || (!composerText.trim() && !photoDataUrl)" aria-label="Send">Send <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3-7.5L3 11.5Z"/></svg></button>
+        </div>
+        <p class="composer-hint">Press Enter to send, Shift + Enter for a new line. Photos must be {{ maxUploadMb() }} MB or smaller.</p>
+        <div class="emoji-picker" [class.open]="emojiPickerOpen">
+          <h4>Emoji</h4>
+          <div class="emoji-grid">
+            <button *ngFor="let e of emojis" (click)="addEmoji(e)">{{ e }}</button>
+          </div>
+        </div>
+      </div>
+    </ng-container>
+    <ng-template #noChat>
+      <div class="empty">
+        <div class="empty-art"><svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="#0B4D2E" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z"/></svg></div>
+        <h2>No chat selected</h2>
+        <p *ngIf="conversations.length > 0">Choose a chat on the left, or start a new group or private chat.</p>
+        <p *ngIf="conversations.length === 0">You have no chats yet. Search for someone in a new chat, or ask to be added to a group.</p>
+      </div>
+    </ng-template>
+  </main>
+
+  <!-- Members view -->
+  <main class="chat" *ngIf="view === 'family'">
+    <div class="view-pane">
+      <button class="back-link" (click)="switchView('chats')">← Back to chats</button>
+      <h2>Members</h2>
+      <p>Only an admin can create, disable, or remove accounts. Anyone can also create their own account from the sign-in screen.</p>
+      <div class="panel-card" *ngIf="isAdminOrSuper()">
+        <button class="btn-primary" (click)="showCreateMember = true">+ Add a member</button>
+      </div>
+      <div class="panel-card">
+        <div class="table-row" *ngFor="let m of members">
+          <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+          <div class="table-row-main">
+            <div class="table-row-name">{{ m.fullName }}<span *ngIf="m.id === me?.id"> (you)</span></div>
+            <div class="table-row-sub">Login: {{ m.login }} · {{ m.presence === 'online' ? 'Online' : m.presence === 'away' ? 'Away' : 'Offline' }}</div>
+          </div>
+          <span class="badge" *ngIf="m.role !== 'member'">{{ roleLabel(m) }}</span>
+          <span class="badge dim" *ngIf="m.status === 'disabled'">Disabled</span>
+          <ng-container *ngIf="isAdminOrSuper() && m.id !== me?.id">
+            <button class="btn-ghost" *ngIf="m.status === 'active'" (click)="setMemberStatus(m, false)">Disable</button>
+            <button class="btn-ghost" *ngIf="m.status === 'disabled'" (click)="setMemberStatus(m, true)">Enable</button>
+            <button class="btn-danger" (click)="removeMember(m)">Remove</button>
+          </ng-container>
+        </div>
+        <p class="empty" *ngIf="members.length === 0" style="padding: 20px 0 0;">No members yet.</p>
+      </div>
+    </div>
+  </main>
+
+  <!-- Photos view -->
+  <main class="chat" *ngIf="view === 'photos'">
+    <div class="view-pane">
+      <button class="back-link" (click)="switchView('chats')">← Back to chats</button>
+      <h2>Photos</h2>
+      <p>Photos shared in your chats.</p>
+      <div class="panel-card">
+        <p class="empty" *ngIf="allPhotos.length === 0" style="padding: 20px 0;">No photos shared yet.</p>
+        <div class="photo-grid" *ngIf="allPhotos.length > 0">
+          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded.</span></button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Calls view -->
+  <main class="chat" *ngIf="view === 'calls'">
+    <div class="view-pane">
+      <button class="back-link" (click)="switchView('chats')">← Back to chats</button>
+      <h2>Calls</h2>
+      <p>Call someone from a private chat, or from the list below. Group calls work from a group chat, for up to 6 people.</p>
+      <div class="panel-card">
+        <div class="table-row" *ngFor="let m of members">
+          <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+          <div class="table-row-main">
+            <div class="table-row-name">{{ m.fullName }}</div>
+            <div class="table-row-sub">{{ m.presence === 'online' ? 'Online' : m.presence === 'away' ? 'Away' : 'Offline' }}</div>
+          </div>
+          <button class="btn-ghost" *ngIf="m.id !== me?.id" (click)="openCall('voice', null, m)">Voice call</button>
+          <button class="btn-ghost" *ngIf="m.id !== me?.id && videoCallsEnabled()" (click)="openCall('video', null, m)">Video call</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel-card" style="max-width:860px;width:100%;margin:16px auto 0;">
+      <div class="table-row" *ngFor="let c of callHistory">
+        <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="c.other ? memberGradient(c.other) : ''" [style.color]="c.other ? memberTextColor(c.other) : ''">{{ c.other ? initials(c.other.fullName) : '?' }}</span>
+        <div class="table-row-main">
+          <div class="table-row-name">{{ c.other ? c.other.fullName : 'Call' }}</div>
+          <div class="table-row-sub">{{ callStatusLabel(c) }}</div>
+        </div>
+      </div>
+      <p class="empty" *ngIf="callHistory.length === 0" style="padding: 20px 0;">No calls yet.</p>
+    </div>
+  </main>
+
+  <!-- Account & Settings view -->
+  <main class="chat" *ngIf="view === 'settings'">
+    <div class="settings-wrap">
+      <div class="settings-top">
+        <button class="icon-btn plain" (click)="backFromSettings()" aria-label="Back">←</button>
+        <h2>Account &amp; Settings</h2>
+      </div>
+      <div class="settings-card profile-card" *ngIf="me">
+        <span class="avatar" style="width:52px;height:52px;font-size:17px;" [style.background]="memberGradient(me)" [style.color]="memberTextColor(me)">{{ initials(me.fullName) }}</span>
+        <div class="profile-main">
+          <div class="profile-name">{{ me.fullName }}</div>
+          <div class="profile-sub">{{ me.login }}</div>
+        </div>
+        <button class="outline-pill" (click)="showEditProfile = true; settingsError = ''; settingsDone = ''">Edit profile</button>
+      </div>
+      <section class="settings-card">
+        <h3>Notifications</h3>
+        <div class="setting-row">
+          <div class="setting-main">
+            <div class="setting-title">Message alerts</div>
+            <div class="setting-desc">Show desktop notifications for new messages</div>
+          </div>
+          <button class="toggle-check" [class.on]="messageAlertsEnabled" (click)="toggleMessageAlerts()" [attr.aria-pressed]="messageAlertsEnabled" aria-label="Message alerts"><span *ngIf="messageAlertsEnabled">✓</span></button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-main">
+            <div class="setting-title">Incoming call ringtone</div>
+            <div class="setting-desc">Play a chime for audio and video calls</div>
+          </div>
+          <button class="toggle-check" [class.on]="callRingtoneEnabled" (click)="toggleCallRingtone()" [attr.aria-pressed]="callRingtoneEnabled" aria-label="Incoming call ringtone"><span *ngIf="callRingtoneEnabled">✓</span></button>
+        </div>
+      </section>
+      <section class="settings-card">
+        <h3>Privacy</h3>
+        <div class="setting-row">
+          <div class="setting-main">
+            <div class="setting-title">Read receipts</div>
+            <div class="setting-desc">Let others see when you have read their messages</div>
+          </div>
+          <button class="toggle-check" [class.on]="readReceiptsEnabled" (click)="toggleReadReceipts()" [attr.aria-pressed]="readReceiptsEnabled" aria-label="Read receipts"><span *ngIf="readReceiptsEnabled">✓</span></button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-main">
+            <div class="setting-title">Online status</div>
+            <div class="setting-desc">Show when you are active in Re-Stone Chat</div>
+          </div>
+          <button class="toggle-check" [class.on]="showOnlineStatus" (click)="toggleOnlineStatus()" [attr.aria-pressed]="showOnlineStatus" aria-label="Online status"><span *ngIf="showOnlineStatus">✓</span></button>
+        </div>
+      </section>
+      <div class="settings-signout">
+        <button class="signout-btn" (click)="signOut()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></svg> Sign out</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Admin console (admin only) -->
+  <main class="admin-shell" *ngIf="view === 'admin'">
+    <ng-container *ngIf="adminDenied; else adminConsole">
+      <div class="admin-denied">
+        <p>Only an admin can open this.</p>
+        <button class="btn-ghost" (click)="switchView('chats')">Back to chats</button>
+      </div>
+    </ng-container>
+    <ng-template #adminConsole>
+      <aside class="admin-sidebar">
+        <div class="admin-brand">
+          <span class="logo-tile"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z" fill="#0B4D2E"/><circle cx="7.5" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="12" cy="10" r="1.4" fill="#DCE9DE"/><circle cx="16.5" cy="10" r="1.4" fill="#DCE9DE"/></svg></span>
+          <span class="admin-brand-text"><b>Re-Stone Chat</b><span>Admin Console</span></span>
+        </div>
+        <nav class="admin-nav">
+          <button [class.active]="adminTab === 'overview'" (click)="setAdminTab('overview')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg>Overview</button>
+          <button [class.active]="adminTab === 'users'" (click)="setAdminTab('users')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.5-6.5 8-6.5s8 2.5 8 6.5"/></svg>Users</button>
+          <button [class.active]="adminTab === 'groups'" (click)="setAdminTab('groups')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z"/></svg>Groups</button>
+          <button [class.active]="adminTab === 'reports'" (click)="setAdminTab('reports')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h13l-2.5 4L18 12H5"/></svg>Reports <span class="nav-badge" *ngIf="openReportsCount > 0">{{ openReportsCount }}</span></button>
+          <button *ngIf="isSuperuser()" [class.active]="adminTab === 'family'" (click)="setAdminTab('family')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-5.5 6.5-5.5s6.5 1.9 6.5 5.5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 5.8M17.5 14.7c2.4.7 4 2.3 4 5.3"/></svg>Family &amp; Check-in</button>
+          <button *ngIf="isSuperuser()" [class.active]="adminTab === 'system-settings'" (click)="setAdminTab('system-settings')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2Z"/></svg>Settings</button>
+        </nav>
+        <button class="open-chat-btn" (click)="switchView('chats')">Open chat app</button>
+      </aside>
+      <section class="admin-main">
+        <ng-container *ngIf="adminTab === 'overview'">
+          <div class="admin-head">
+            <div>
+              <h2>Admin overview</h2>
+              <p>Monitor active chats, ongoing calls, and user accounts.</p>
+            </div>
+            <button class="btn-primary" (click)="showCreateMember = true">+ Add user</button>
+          </div>
+          <div class="stat-grid" *ngIf="adminOverview">
+            <div class="stat-card"><span class="stat-top"><span class="stat-label">Active users</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-5.5 6.5-5.5s6.5 1.9 6.5 5.5"/><path d="M16 5.5a3.5 3.5 0 0 1 0 5.8M17.5 14.7c2.4.7 4 2.3 4 5.3"/></svg></span><span class="stat-value">{{ adminOverview.activeUsers }}</span><span class="stat-sub">{{ adminOverview.joinedThisWeek }} joined this week</span></div>
+            <div class="stat-card"><span class="stat-top"><span class="stat-label">Active groups</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h4v3.5L13 17h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z"/></svg></span><span class="stat-value">{{ adminOverview.activeGroups }}</span><span class="stat-sub">{{ adminOverview.groupsCreatedToday }} created today</span></div>
+            <div class="stat-card"><span class="stat-top"><span class="stat-label">Ongoing calls</span><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg></span><span class="stat-value">{{ adminOverview.ongoingCalls }}</span><span class="stat-sub">{{ adminOverview.ongoingVideoCalls }} video · {{ adminOverview.ongoingAudioCalls }} audio</span></div>
+            <div class="stat-card"><span class="stat-top"><span class="stat-label">Open reports</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4"/><path d="M5 4h13l-2.5 4L18 12H5"/></svg></span><span class="stat-value">{{ adminOverview.openReports }}</span><span class="stat-sub">{{ adminOverview.openReports > 0 ? 'Needs review' : 'All clear' }}</span></div>
+          </div>
+          <ng-container *ngTemplateOutlet="userAccountsTable"></ng-container>
+        </ng-container>
+
+        <ng-container *ngIf="adminTab === 'users'">
+          <div class="admin-head">
+            <div>
+              <h2>Users</h2>
+              <p>All user accounts in Re-Stone Chat.</p>
+            </div>
+            <button class="btn-primary" (click)="showCreateMember = true">+ Add user</button>
+          </div>
+          <ng-container *ngTemplateOutlet="userAccountsTable"></ng-container>
+        </ng-container>
+
+        <ng-container *ngIf="adminTab === 'groups'">
+          <div class="admin-head">
+            <div>
+              <h2>Group management</h2>
+              <p>Inspect active group chats, member counts, and archive status.</p>
+            </div>
+            <button class="btn-primary" (click)="openNewGroupFromAdmin()">+ New group</button>
+          </div>
+          <div class="panel-card admin-card">
+            <div class="admin-table-head">
+              <h3>All groups</h3>
+              <div class="admin-table-tools">
+                <div class="search-box admin-search">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                  <input placeholder="Search groups" [(ngModel)]="adminGroupSearch" (ngModelChange)="onAdminGroupSearch()" />
+                </div>
+                <div class="tabs filter-pills">
+                  <button class="tab" [class.active]="adminGroupFilter === 'all'" (click)="adminGroupFilter = 'all'">All</button>
+                  <button class="tab" [class.active]="adminGroupFilter === 'active'" (click)="adminGroupFilter = 'active'">Active</button>
+                  <button class="tab" [class.active]="adminGroupFilter === 'archived'" (click)="adminGroupFilter = 'archived'">Archived</button>
+                </div>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table class="admin-table">
+                <thead><tr><th>Group</th><th>Members</th><th>Status</th><th>Last active</th><th class="num">Action</th></tr></thead>
+                <tbody>
+                  <tr *ngFor="let g of filteredAdminGroups()">
+                    <td>
+                      <span class="user-cell">
+                        <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="groupGradient(g.id)" [style.color]="'#0B4D2E'">{{ initials(g.name || 'Group chat') }}</span>
+                        <span class="user-cell-main"><b>{{ g.name || 'Group chat' }}</b><span>Created by {{ g.creatorName || '—' }}</span></span>
+                      </span>
+                    </td>
+                    <td>{{ g.memberCount }}</td>
+                    <td><span class="status-pill" [class.active]="!g.archived" [class.suspended]="g.archived">{{ g.archived ? 'Archived' : 'Active' }}</span></td>
+                    <td>{{ groupLastMessageLabel(g) }}</td>
+                    <td class="num">
+                      <span class="row-menu-wrap">
+                        <button class="row-menu-btn" (click)="toggleRowMenu('group', g.id, $event)" [attr.aria-expanded]="rowMenuOpen('group', g.id)" [attr.aria-label]="'Actions for ' + (g.name || 'Group chat')">⋯</button>
+                        <span class="row-menu" *ngIf="rowMenuOpen('group', g.id)" [class.up]="rowMenuUpward" role="menu">
+                          <button (click)="closeRowMenus(); openAdminGroup(g)">Open</button>
+                          <button *ngIf="!g.archived" (click)="closeRowMenus(); archiveAdminGroup(g)">Archive</button>
+                          <button *ngIf="g.archived" (click)="closeRowMenus(); restoreAdminGroup(g)">Restore</button>
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <p class="empty" *ngIf="filteredAdminGroups().length === 0" style="padding: 20px 0 0;">No groups match.</p>
+          </div>
+        </ng-container>
+
+        <ng-container *ngIf="adminTab === 'reports'">
+          <div class="admin-head">
+            <div>
+              <h2>Moderation reports</h2>
+              <p>Review flagged messages and take action on reported accounts.</p>
+            </div>
+            <div class="tabs report-tabs">
+              <button class="tab" [class.active]="reportFilter === 'open'" (click)="setReportFilter('open')">Open</button>
+              <button class="tab" [class.active]="reportFilter === 'resolved'" (click)="setReportFilter('resolved')">Resolved</button>
+              <button class="tab" [class.active]="reportFilter === 'all'" (click)="setReportFilter('all')">All</button>
+            </div>
+          </div>
+          <p class="empty" *ngIf="reports.length === 0" style="padding: 32px 12px;">No reports yet.</p>
+          <article class="report-card" *ngFor="let r of reports">
+            <div class="report-top">
+              <div class="report-title-row">
+                <span class="status-pill" [class.open]="r.status === 'open'" [class.resolved]="r.status === 'resolved'">{{ r.status === 'open' ? 'Open' : 'Resolved' }}</span>
+                <h3>{{ reportTitle(r) }}</h3>
+              </div>
+              <div class="report-actions" *ngIf="r.status === 'open'">
+                <button class="btn-ghost small" (click)="actOnReport(r, 'dismiss')">Dismiss</button>
+                <button class="btn-red" (click)="actOnReport(r, 'suspend')">Suspend user</button>
+                <button class="btn-red" (click)="actOnReport(r, 'remove-message')">Remove message</button>
+              </div>
+              <span class="resolution-tag" *ngIf="r.status === 'resolved'">Resolved · {{ resolutionLabel(r) }}</span>
+            </div>
+            <p class="report-meta">Reported by {{ r.reporterName }} · Against {{ r.reportedUserName }} · {{ timeAgo(r.createdAt) }}</p>
+            <p class="report-note" *ngIf="r.note">Note: {{ r.note }}</p>
+            <blockquote class="report-quote">“{{ reportQuote(r) }}”</blockquote>
+          </article>
+        </ng-container>
+        <ng-container *ngIf="adminTab === 'system-settings' && isSuperuser()">
+          <div class="admin-head">
+            <div>
+              <h2>System settings</h2>
+              <p>Configure account registration, message retention, and call limits.</p>
+            </div>
+            <button class="btn-primary" (click)="saveSystemSettings()" [disabled]="!systemSettings">✓ Save changes</button>
+          </div>
+          <p class="form-error" *ngIf="systemSettingsError">{{ systemSettingsError }}</p>
+          <p class="settings-saved" *ngIf="systemSettingsSaved">Saved.</p>
+          <ng-container *ngIf="systemSettings">
+            <section class="settings-card">
+              <h3>Account registration</h3>
+              <p class="settings-card-sub">Control how new people join Re-Stone Chat.</p>
+              <div class="setting-row">
+                <div class="setting-main">
+                  <div class="setting-title">Allow public sign-up</div>
+                  <div class="setting-desc">Anyone can create a new account.</div>
+                </div>
+                <button class="toggle-check" [class.on]="systemSettings.allowSignUp" (click)="systemSettings.allowSignUp = !systemSettings.allowSignUp; systemSettingsSaved = false" [attr.aria-pressed]="systemSettings.allowSignUp" aria-label="Allow public sign-up"><span *ngIf="systemSettings.allowSignUp">✓</span></button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-main">
+                  <div class="setting-title">Require email verification</div>
+                  <div class="setting-desc">New accounts must confirm their email before sending messages or starting calls.</div>
+                  <p class="setting-note">Email verification is not set up yet — this app does not collect email addresses or send email, so it cannot verify new accounts. Leave it off unless email sign-up is added.</p>
+                </div>
+                <button class="toggle-check disabled" [class.on]="systemSettings.requireEmailVerification" disabled aria-label="Require email verification (not available)"><span *ngIf="systemSettings.requireEmailVerification">✓</span></button>
+              </div>
+            </section>
+            <section class="settings-card">
+              <h3>Messaging &amp; retention</h3>
+              <p class="settings-card-sub">Set history storage rules and file attachment limits across all chats.</p>
+              <div class="settings-fields">
+                <div class="field">
+                  <label for="retention-period">Message retention period</label>
+                  <select id="retention-period" [(ngModel)]="systemSettings.retentionPeriod" (ngModelChange)="systemSettingsSaved = false">
+                    <option value="30 days">30 days</option>
+                    <option value="90 days">90 days</option>
+                    <option value="6 months">6 months</option>
+                    <option value="1 year">1 year</option>
+                    <option value="forever">Forever</option>
+                  </select>
+                </div>
+                <div class="field">
+                  <label for="max-upload">Max file upload size</label>
+                  <select id="max-upload" [(ngModel)]="systemSettings.maxUploadMb" (ngModelChange)="systemSettingsSaved = false">
+                    <option [ngValue]="2">2 MB per file</option>
+                    <option [ngValue]="5">5 MB per file</option>
+                    <option [ngValue]="10">10 MB per file</option>
+                    <option [ngValue]="25">25 MB per file</option>
+                    <option [ngValue]="50">50 MB per file</option>
+                  </select>
+                </div>
+              </div>
+              <p class="setting-note">Messages older than the retention period are removed automatically. “Forever” keeps all messages.</p>
+            </section>
+            <section class="settings-card">
+              <h3>Audio &amp; video calls</h3>
+              <p class="settings-card-sub">Manage individual and group calling permissions.</p>
+              <div class="setting-row">
+                <div class="setting-main">
+                  <div class="setting-title">Enable video calls</div>
+                  <div class="setting-desc">Allow members to switch between audio-only and camera in calls.</div>
+                </div>
+                <button class="toggle-check" [class.on]="systemSettings.videoCallsEnabled" (click)="systemSettings.videoCallsEnabled = !systemSettings.videoCallsEnabled; systemSettingsSaved = false" [attr.aria-pressed]="systemSettings.videoCallsEnabled" aria-label="Enable video calls"><span *ngIf="systemSettings.videoCallsEnabled">✓</span></button>
+              </div>
+              <div class="field">
+                <label for="max-participants">Max participants per group call</label>
+                <select id="max-participants" [(ngModel)]="systemSettings.maxGroupCallParticipants" (ngModelChange)="systemSettingsSaved = false">
+                  <option [ngValue]="4">4 participants</option>
+                  <option [ngValue]="6">6 participants</option>
+                  <option [ngValue]="10">10 participants</option>
+                  <option [ngValue]="15">15 participants</option>
+                  <option [ngValue]="25">25 participants</option>
+                </select>
+                <p class="setting-note">Group calls connect each person directly and work with up to 6 people. A higher number does not raise the working limit until a server-based call build is added.</p>
+              </div>
+            </section>
+          </ng-container>
+        </ng-container>
+
+        <ng-container *ngIf="adminTab === 'family' && isSuperuser()">
+          <div class="family-topbar">
+            <button class="icon-btn plain" (click)="backToAdminOverview()" aria-label="Back to Admin Console">←</button>
+            <h2>Family &amp; Check-in</h2>
+            <span class="role-pill">Super user</span>
+            <span class="family-topbar-spacer"></span>
+            <button class="outline-pill" (click)="openFamilyAccountSettings()">Account settings</button>
+          </div>
+          <p class="form-error" *ngIf="familyError">{{ familyError }}</p>
+          <div class="family-grid">
+            <div class="family-col">
+              <section class="settings-card">
+                <h3>Add family member</h3>
+                <p class="settings-card-sub">Link a child or family account to monitor chats when needed.</p>
+                <div class="field">
+                  <label for="family-search">Search accounts</label>
+                  <input id="family-search" [(ngModel)]="familySearch" (ngModelChange)="onFamilySearch()" placeholder="Search by name or login…" />
+                </div>
+                <div class="pick-list" *ngIf="familySearchResults.length > 0">
+                  <button type="button" class="pick-row" [class.checked]="familyCandidate?.id === m.id" *ngFor="let m of familySearchResults" (click)="selectFamilyCandidate(m)">
+                    <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+                    <span class="pick-row-main">
+                      <span class="pick-row-name">{{ m.fullName }}</span>
+                      <span class="pick-row-sub">{{ m.login }} · {{ roleLabel(m) }}<span *ngIf="m.linked"> · Already linked</span></span>
+                    </span>
+                    <span class="pick-check" aria-hidden="true"><span *ngIf="familyCandidate?.id === m.id">✓</span></span>
+                  </button>
+                </div>
+                <div class="field" *ngIf="familyCandidate">
+                  <label>Selected account</label>
+                  <div class="selected-account">{{ familyCandidate.fullName }} · {{ familyCandidate.login }}</div>
+                </div>
+                <div class="field">
+                  <label for="family-role">Family role</label>
+                  <select id="family-role" disabled>
+                    <option>Child (Supervised)</option>
+                  </select>
+                </div>
+                <button class="btn-primary family-add-btn" (click)="linkFamilyCandidate()" [disabled]="!familyCandidate || familyCandidate.linked">+ Add to family</button>
+                <p class="setting-note">No account yet? <button type="button" class="link-btn" (click)="showCreateMember = true">Create account first</button>, then search for it here.</p>
+              </section>
+              <section class="settings-card">
+                <div class="family-list-head">
+                  <h3>Family members</h3>
+                  <span>{{ (familyChildren.length + (familySupervisor ? 1 : 0)) }} members</span>
+                </div>
+                <div class="family-member-row" *ngIf="familySupervisor">
+                  <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(familySupervisor)" [style.color]="memberTextColor(familySupervisor)">{{ initials(familySupervisor.fullName) }}</span>
+                  <span class="pick-row-main">
+                    <span class="pick-row-name">{{ familySupervisor.fullName }}</span>
+                    <span class="pick-row-sub">Parent · Super user</span>
+                  </span>
+                  <span class="you-pill">You</span>
+                </div>
+                <button type="button" class="family-member-row selectable" [class.selected]="selectedChild?.member.id === child.member.id" *ngFor="let child of familyChildren" (click)="selectFamilyChild(child)">
+                  <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(child.member)" [style.color]="memberTextColor(child.member)">{{ initials(child.member.fullName) }}</span>
+                  <span class="pick-row-main">
+                    <span class="pick-row-name">{{ child.member.fullName }}</span>
+                    <span class="pick-row-sub">Child (Supervised) · {{ familyChildPresence(child) }}</span>
+                  </span>
+                  <span class="alert-pill" [class.clear]="child.alertCount === 0">{{ child.alertCount > 0 ? child.alertCount + ' alert' : 'All clear' }}</span>
+                  <span class="btn-danger small" role="button" (click)="$event.stopPropagation(); unlinkFamilyChild(child)">Remove</span>
+                </button>
+                <p class="empty" *ngIf="familyChildren.length === 0" style="padding: 12px 0 0;">No family members linked yet.</p>
+              </section>
+            </div>
+            <div class="family-col">
+              <section class="settings-card checkin-card">
+                <ng-container *ngIf="selectedChild && checkIn; else noCheckIn">
+                  <div class="checkin-head">
+                    <span class="avatar" style="width:52px;height:52px;font-size:17px;" [style.background]="memberGradient(selectedChild.member)" [style.color]="memberTextColor(selectedChild.member)">{{ initials(selectedChild.member.fullName) }}</span>
+                    <div class="profile-main">
+                      <div class="profile-name">Checking in: {{ selectedChild.member.fullName }}</div>
+                      <div class="profile-sub">{{ checkInSubline() }}</div>
+                    </div>
+                    <button class="outline-pill" (click)="togglePauseChild(selectedChild)">{{ selectedChild.member.messagingPaused ? 'Resume messaging' : 'Pause messaging' }}</button>
+                  </div>
+                  <p class="setting-note">Read-only check-in. You cannot send messages as {{ selectedChild.member.fullName }}.</p>
+                  <p class="form-error" *ngIf="checkInError">{{ checkInError }}</p>
+                  <h4 class="checkin-label">Who they are chatting with</h4>
+                  <div class="checkin-conv" *ngFor="let conv of checkIn.conversations">
+                    <button type="button" class="checkin-conv-main" (click)="selectCheckInConversation(conv)">
+                      <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="groupGradient(conv.id)" [style.color]="'#0B4D2E'">{{ initials(familyConversationName(conv)) }}</span>
+                      <span class="pick-row-main">
+                        <span class="pick-row-name">{{ familyConversationName(conv) }}<span class="unknown-tag" *ngIf="conv.flagKind === 'unknown'"> · Unknown contact</span></span>
+                        <span class="pick-row-sub">{{ familyConversationPreview(conv) }}<span *ngIf="conv.lastMessage"> · {{ timeLabel(conv.lastMessage.createdAt) }}</span></span>
+                      </span>
+                      <span class="flag-pill" *ngIf="conv.flagged">Needs attention</span>
+                      <span class="flag-pill blocked-pill" *ngIf="isConversationBlocked(conv)">Blocked</span>
+                    </button>
+                    <button class="block-pill" *ngIf="conv.kind === 'private' && conv.flagged && !isConversationBlocked(conv)" (click)="blockCheckInContact(conv)">Block contact</button>
+                  </div>
+                  <p class="empty" *ngIf="checkIn.conversations.length === 0" style="padding: 12px 0;">No chats yet for this child.</p>
+                  <div class="checkin-messages" *ngIf="checkInSelectedConversation">
+                    <h4 class="checkin-label">Recent messages — {{ familyConversationName(checkInSelectedConversation) }} (read-only)</h4>
+                    <div class="checkin-msg" *ngFor="let m of checkInMessages">
+                      <b>{{ m.senderName }}</b>
+                      <span class="checkin-msg-time">{{ timeLabel(m.createdAt) }}</span>
+                      <span class="checkin-msg-body">{{ m.kind === 'photo' ? 'Photo message' : (m.body || '') }}</span>
+                    </div>
+                    <p class="empty" *ngIf="checkInMessages.length === 0">No messages in this chat yet.</p>
+                  </div>
+                  <div class="blocked-list" *ngIf="selectedChild.blocked.length > 0">
+                    <h4 class="checkin-label">Blocked contacts</h4>
+                    <div class="blocked-row" *ngFor="let b of selectedChild.blocked">
+                      <span>{{ b.fullName }} · {{ b.login }}</span>
+                      <button class="btn-ghost small" (click)="unblockFamilyContact(selectedChild, b)">Unblock</button>
+                    </div>
+                    <p class="setting-note">Blocked contacts cannot message this child, and the private chat is hidden from the child's chat list. Groups are unaffected.</p>
+                  </div>
+                </ng-container>
+                <ng-template #noCheckIn>
+                  <p class="empty" style="padding: 24px 0;">Choose a family member on the left to check in on their chats.</p>
+                </ng-template>
+              </section>
+            </div>
+          </div>
+        </ng-container>
+        <p class="form-error" *ngIf="adminError">{{ adminError }}</p>
+      </section>
+    </ng-template>
+  </main>
+
+  <!-- Shared user-accounts table (Overview + Users views) -->
+  <ng-template #userAccountsTable>
+    <div class="panel-card admin-card">
+      <div class="admin-table-head">
+        <h3>User accounts</h3>
+        <div class="admin-table-tools">
+          <div class="search-box admin-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input placeholder="Search users" [(ngModel)]="adminUserSearch" />
+          </div>
+          <div class="tabs filter-pills">
+            <button class="tab" [class.active]="adminUserFilter === 'all'" (click)="adminUserFilter = 'all'">All</button>
+            <button class="tab" [class.active]="adminUserFilter === 'active'" (click)="adminUserFilter = 'active'">Active</button>
+            <button class="tab" [class.active]="adminUserFilter === 'suspended'" (click)="adminUserFilter = 'suspended'">Suspended</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-scroll">
+        <table class="admin-table">
+          <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Joined</th><th class="num">Action</th></tr></thead>
+          <tbody>
+            <tr *ngFor="let m of filteredAdminMembers()">
+              <td>
+                <span class="user-cell">
+                  <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+                  <span class="user-cell-main"><b>{{ m.fullName }}</b><span>{{ m.login }}</span></span>
+                </span>
+              </td>
+              <td>
+                <ng-container *ngIf="isSuperuser() && m.id !== me?.id; else roleText">
+                  <select class="role-select" [value]="m.role" (change)="setMemberRole(m, $any($event.target).value)" [attr.aria-label]="'Role for ' + m.fullName">
+                    <option value="member">Member</option>
+                    <option value="admin">Admin</option>
+                    <option value="superuser">Super user</option>
+                  </select>
+                </ng-container>
+                <ng-template #roleText>{{ roleLabel(m) }}</ng-template>
+              </td>
+              <td><span class="status-pill" [class.active]="m.status === 'active'" [class.suspended]="m.status === 'disabled'">{{ m.status === 'active' ? 'Active' : 'Suspended' }}</span></td>
+              <td>{{ joinedLabel(m.createdAt) }}</td>
+              <td class="num">
+                <span class="row-menu-wrap" *ngIf="m.id !== me?.id">
+                  <button class="row-menu-btn" (click)="toggleRowMenu('user', m.id, $event)" [attr.aria-expanded]="rowMenuOpen('user', m.id)" [attr.aria-label]="'Actions for ' + m.fullName">⋯</button>
+                  <span class="row-menu" *ngIf="rowMenuOpen('user', m.id)" [class.up]="rowMenuUpward" role="menu">
+                    <button *ngIf="m.status === 'active'" (click)="closeRowMenus(); adminSetMemberStatus(m, false)">Suspend</button>
+                    <button *ngIf="m.status === 'disabled'" (click)="closeRowMenus(); adminSetMemberStatus(m, true)">Restore</button>
+                    <button class="danger" (click)="closeRowMenus(); adminRemoveMember(m)">Remove</button>
+                  </span>
+                </span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="empty" *ngIf="filteredAdminMembers().length === 0" style="padding: 20px 0 0;">No accounts match.</p>
+    </div>
+  </ng-template>
+
+  <!-- Details drawer: members, add member, shared photos (toggled by the info button) -->
+  <div class="drawer-backdrop" *ngIf="detailsOpen && view === 'chats' && selected" (click)="closeDetails()"></div>
+  <aside class="details-drawer" *ngIf="detailsOpen && view === 'chats' && selected">
+    <button class="drawer-close" (click)="closeDetails()" aria-label="Close details">×</button>
+    <div class="details-head">
+      <span class="avatar" style="width:84px;height:84px;font-size:26px;margin:0 auto;" [style.background]="displayGradient(selected)" [style.color]="displayTextColor(selected)">{{ displayInitials(selected) }}</span>
+      <h2>{{ displayName(selected) }}</h2>
+      <p>{{ subtitle(selected) }}</p>
+    </div>
+    <div class="details-actions">
+      <button (click)="openCall('voice', selected, null)"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg>Voice</button>
+      <button *ngIf="videoCallsEnabled()" (click)="openCall('video', selected, null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>Video</button>
+    </div>
+    <h3>Members {{ selected.members.length }}</h3>
+    <div class="member-row" *ngFor="let m of selected.members">
+      <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+      <div class="member-row-main">
+        <div class="member-row-name">{{ m.fullName }}<span *ngIf="m.id === me?.id"> (you)</span></div>
+        <div class="member-row-status" [class.online]="m.presence === 'online'">{{ m.presence === 'online' ? 'Online' : m.presence === 'away' ? 'Away' : 'Offline' }}</div>
+      </div>
+      <button class="member-call" *ngIf="m.id !== me?.id" (click)="openCall('voice', null, m)" aria-label="Call this member"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg></button>
+    </div>
+    <button class="btn-ghost" *ngIf="selected.kind === 'group'" (click)="openAddMembers()" style="margin-top:10px;">Add members</button>
+    <h3>Shared photos</h3>
+    <p *ngIf="photos.length === 0" style="font-size:13px;color:var(--muted);">No photos shared in this chat yet.</p>
+    <div class="photo-grid" *ngIf="photos.length > 0">
+      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded.</span></button>
+    </div>
+    <h3>More</h3>
+    <button class="more-row" (click)="loadPhotos()"><span>Photos shared</span><span>{{ photos.length }}</span></button>
+    <button class="more-row"><span>Chat created</span><span>{{ timeLabel(selected.createdAt) }}</span></button>
+  </aside>
+
+  <!-- New chat modal: new group chat layout + search box for members -->
+  <div class="modal-backdrop" *ngIf="showNewChat" (click)="showNewChat = false">
+    <div class="modal new-chat-modal" (click)="$event.stopPropagation()">
+      <div class="new-chat-head">
+        <button class="icon-btn plain" (click)="showNewChat = false" aria-label="Back">←</button>
+        <h2>{{ newChatMode === 'group' ? 'New group chat' : 'New private chat' }}</h2>
+      </div>
+      <div class="tabs new-chat-tabs">
+        <button class="tab" [class.active]="newChatMode === 'group'" (click)="newChatMode = 'group'">Group</button>
+        <button class="tab" [class.active]="newChatMode === 'private'" (click)="newChatMode = 'private'">Private</button>
+      </div>
+      <ng-container *ngIf="newChatMode === 'group'">
+        <div class="field">
+          <label for="group-name">Group name</label>
+          <input id="group-name" [(ngModel)]="newGroupName" placeholder="e.g., Weekend Hiking, Book Club" />
+        </div>
+        <div class="new-chat-divider" role="separator">
+          <hr />
+          <span class="select-count">{{ pickedMemberIds.length }} selected</span>
+        </div>
+        <div class="field">
+          <input id="new-chat-search" aria-label="Search members" [(ngModel)]="newChatSearch" (ngModelChange)="onNewChatSearch()" placeholder="Search members to add…" />
+        </div>
+        <div class="pick-list">
+          <button type="button" class="pick-row" [class.checked]="pickedMemberIds.includes(m.id)" *ngFor="let m of filteredPickMembers()" (click)="togglePick(m.id)">
+            <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+            <span class="pick-row-main">
+              <span class="pick-row-name">{{ m.fullName }}</span>
+              <span class="pick-row-sub">{{ m.login }}</span>
+            </span>
+            <span class="pick-check" aria-hidden="true"><span *ngIf="pickedMemberIds.includes(m.id)">✓</span></span>
+          </button>
+          <p *ngIf="filteredPickMembers().length === 0" class="pick-empty">No members found. Search by name or login.</p>
+        </div>
+      </ng-container>
+      <ng-container *ngIf="newChatMode === 'private'">
+        <div class="field">
+          <input id="new-chat-search-private" aria-label="Search members" [(ngModel)]="newChatSearch" (ngModelChange)="onNewChatSearch()" placeholder="Search members to add…" />
+        </div>
+        <div class="pick-list">
+          <div class="pick-row" *ngFor="let m of filteredPickMembers()">
+            <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
+            <span class="pick-row-main">
+              <span class="pick-row-name">{{ m.fullName }}</span>
+              <span class="pick-row-sub">{{ m.login }}</span>
+            </span>
+            <button class="btn-ghost" *ngIf="m.id !== me?.id && m.status === 'active'" (click)="startPrivate(m)">Chat</button>
+          </div>
+          <p *ngIf="filteredPickMembers().length === 0" class="pick-empty">No members found. Search by name or login.</p>
+        </div>
+      </ng-container>
+      <p class="form-error">{{ newChatError }}</p>
+      <div class="modal-actions new-chat-actions">
+        <button class="btn-ghost" (click)="showNewChat = false">Cancel</button>
+        <button class="btn-primary" *ngIf="newChatMode === 'group'" (click)="createNewChat()">Create group chat</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add members modal -->
+  <div class="modal-backdrop" *ngIf="showAddMembers" (click)="showAddMembers = false">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h2>Add members</h2>
+      <p>Add members to this group chat.</p>
+      <div class="field">
+        <label for="add-search">Search members</label>
+        <input id="add-search" [(ngModel)]="addSearch" (ngModelChange)="onAddSearch()" placeholder="Type at least 2 letters…" />
+      </div>
+      <div class="member-pick">
+        <button class="pick-chip" *ngFor="let m of combinedAddMembers()" [class.selected]="addPickedIds.includes(m.id)" (click)="toggleAddPick(m.id)">{{ m.fullName }}</button>
+      </div>
+      <p *ngIf="combinedAddMembers().length === 0" style="font-size:13px;color:var(--muted);margin-top:8px;">Everyone is already in this group, or no members found.</p>
+      <p class="form-error">{{ addError }}</p>
+      <div class="modal-actions">
+        <button class="btn-ghost" (click)="showAddMembers = false">Cancel</button>
+        <button class="btn-primary" (click)="addMembersToGroup()">Add</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Create member modal -->
+  <div class="modal-backdrop" *ngIf="showCreateMember" (click)="showCreateMember = false">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h2>Add a member</h2>
+      <p>Create a sign-in account for a member. Share their login and password with them directly.</p>
+      <div class="field">
+        <label for="create-name">Name</label>
+        <input id="create-name" [(ngModel)]="createName" />
+      </div>
+      <div class="field">
+        <label for="create-login">Login</label>
+        <input id="create-login" [(ngModel)]="createLogin" />
+      </div>
+      <div class="field">
+        <label for="create-password">Password</label>
+        <input id="create-password" type="password" [(ngModel)]="createPassword" />
+        <p style="font-size:12.5px;color:var(--muted);margin-top:5px;">At least 8 characters, with a letter and a number.</p>
+      </div>
+      <div class="field">
+        <label for="create-role">Role</label>
+        <select id="create-role" [(ngModel)]="createRole">
+          <option value="member">Member</option>
+          <option value="admin">Admin</option>
+          <option value="superuser" *ngIf="isSuperuser()">Super user</option>
+        </select>
+      </div>
+      <p class="form-error">{{ createError }}</p>
+      <div class="modal-actions">
+        <button class="btn-ghost" (click)="showCreateMember = false">Cancel</button>
+        <button class="btn-primary" (click)="createMember()" [disabled]="createBusy">Create account</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Report message dialog -->
+  <div class="modal-backdrop" *ngIf="showReportDialog" (click)="closeReportDialog()">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h2>Report message</h2>
+      <p *ngIf="reportTarget">Tell the admin why this message from {{ reportTarget.senderName }} should be reviewed.</p>
+      <div class="field">
+        <label for="report-reason">Reason</label>
+        <select id="report-reason" [(ngModel)]="reportReason">
+          <option *ngFor="let r of reportReasons" [value]="r">{{ r }}</option>
+        </select>
+      </div>
+      <div class="field">
+        <label for="report-note">Note (optional)</label>
+        <input id="report-note" [(ngModel)]="reportNote" placeholder="Anything else the admin should know?" />
+      </div>
+      <p class="form-error">{{ reportError }}</p>
+      <div class="modal-actions">
+        <button class="btn-ghost" (click)="closeReportDialog()">Cancel</button>
+        <button class="btn-primary" (click)="submitReport()" [disabled]="reportBusy">Report</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Edit profile dialog (name + change password) -->
+  <div class="modal-backdrop" *ngIf="showEditProfile" (click)="showEditProfile = false">
+    <div class="modal" (click)="$event.stopPropagation()">
+      <h2>Edit profile</h2>
+      <p>Change your display name or your password.</p>
+      <div class="field">
+        <label for="edit-name">Your name</label>
+        <input id="edit-name" [(ngModel)]="settingsName" />
+      </div>
+      <button class="btn-primary" (click)="saveSettings()">Save name</button>
+      <div class="field" style="margin-top:18px;">
+        <label for="edit-current-password">Current password</label>
+        <input id="edit-current-password" type="password" [(ngModel)]="currentPassword" />
+      </div>
+      <div class="field">
+        <label for="edit-new-password">New password</label>
+        <input id="edit-new-password" type="password" [(ngModel)]="newPassword" />
+      </div>
+      <p style="font-size:12.5px;color:var(--muted);">At least 8 characters, with a letter and a number.</p>
+      <button class="btn-primary" (click)="changePassword()" style="margin-top:10px;">Change password</button>
+      <p class="form-error">{{ settingsError }}</p>
+      <p style="color:var(--online);font-size:13px;" *ngIf="settingsDone">{{ settingsDone }}</p>
+      <div class="modal-actions">
+        <button class="btn-ghost" (click)="showEditProfile = false">Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-screen 1-to-1 call -->
+  <div class="call-screen call-overlay live-call" *ngIf="activeCall">
+    <header class="call-topbar">
+      <button class="back-arrow" (click)="endCall()" aria-label="End call and go back">←</button>
+      <div class="call-topbar-main">
+        <div class="call-topbar-name">{{ activeCall.peer.fullName }}</div>
+        <div class="call-topbar-status"><span class="dot"></span>{{ callStatusLine() }}</div>
+      </div>
+      <div class="call-mode-pills" *ngIf="activeCall.kind === 'video'">
+        <button class="mode-pill" [class.active]="callDisplayKind() === 'video'" (click)="setCallMode('video')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg><span class="mode-label">Video</span></button>
+        <button class="mode-pill" [class.active]="callDisplayKind() === 'voice'" (click)="setCallMode('audio')"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg><span class="mode-label">Audio</span></button>
+      </div>
+      <div class="call-mode-pills" *ngIf="activeCall.kind === 'voice'">
+        <span class="mode-pill active"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg><span class="mode-label">Audio</span></span>
+      </div>
+    </header>
+    <div class="call-body">
+      <ng-container *ngIf="callDisplayKind() === 'video'; else voiceCallView">
+        <div class="call-main-wrap">
+          <div class="call-main-tile" [style.background]="memberGradient(activeCall.peer)" [style.color]="memberTextColor(activeCall.peer)">
+            <video class="remote-video" autoplay playsinline></video>
+            <span class="tile-fallback" [hidden]="hasRemoteStream()">{{ initials(activeCall.peer.fullName) }}</span>
+            <span class="name-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>{{ activeCall.peer.fullName }}</span>
+          </div>
+          <div class="call-pip" [style.background]="me ? memberGradient(me) : ''" [style.color]="me ? memberTextColor(me) : ''">
+            <video class="local-video" muted autoplay playsinline></video>
+            <span class="tile-fallback" [hidden]="hasLocalStream()">{{ me ? initials(me.fullName) : '' }}</span>
+            <span class="name-pill">{{ callMuted ? 'Muted · ' : '' }}You</span>
+          </div>
+        </div>
+      </ng-container>
+      <ng-template #voiceCallView>
+        <div class="call-avatar-tile">
+          <span class="avatar" [style.background]="memberGradient(activeCall.peer)" [style.color]="memberTextColor(activeCall.peer)">{{ initials(activeCall.peer.fullName) }}</span>
+          <h2>{{ activeCall.peer.fullName }}</h2>
+          <p class="call-status-line">{{ callStatusLine() }}</p>
+          <audio class="remote-audio" autoplay></audio>
+        </div>
+      </ng-template>
+    </div>
+    <p class="call-error" *ngIf="callError">{{ callError }}</p>
+    <footer class="call-controls-bar">
+      <button class="control-btn" [class.off]="callMuted" (click)="toggleCallMute()" [attr.aria-label]="callMuted ? 'Unmute' : 'Mute'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path *ngIf="callMuted" d="M4 4l16 16"/></svg></button>
+      <button class="control-btn" *ngIf="activeCall.kind === 'video'" [class.off]="callCameraOff" (click)="toggleCallCamera()" aria-label="Camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/><path *ngIf="callCameraOff" d="M4 4l16 16"/></svg></button>
+      <button class="control-btn" *ngIf="activeCall.kind === 'video'" [class.sharing]="screenSharing" (click)="toggleScreenShare()" [attr.aria-label]="screenSharing ? 'Stop sharing screen' : 'Share screen'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 8v5M9.5 10.5 12 8l2.5 2.5M8 20h8"/></svg></button>
+      <button class="control-btn" [class.off]="!callSpeakerOn" (click)="toggleCallSpeaker()" aria-label="Speaker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path *ngIf="!callSpeakerOn" d="M17 9l5 6M22 9l-5 6"/></svg></button>
+      <button class="end-pill" (click)="endCall()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> End call</button>
+    </footer>
+  </div>
+
+  <!-- Full-screen group call -->
+  <div class="call-screen call-overlay live-call group-call" *ngIf="activeGroupCall">
+    <header class="call-topbar">
+      <button class="back-arrow" (click)="leaveGroupCall()" aria-label="Leave call and go back">←</button>
+      <div class="call-topbar-main">
+        <div class="call-topbar-name">{{ activeGroupCall.conversationName }}</div>
+        <div class="call-topbar-status"><span class="dot"></span>{{ groupCallStatusLine() }}</div>
+      </div>
+      <div class="call-mode-pills" *ngIf="activeGroupCall.kind === 'video'">
+        <button class="mode-pill" [class.active]="groupDisplayKind() === 'video'" (click)="setCallMode('video')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg><span class="mode-label">Video</span></button>
+        <button class="mode-pill" [class.active]="groupDisplayKind() === 'voice'" (click)="setCallMode('audio')"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg><span class="mode-label">Audio</span></button>
+      </div>
+      <div class="call-mode-pills" *ngIf="activeGroupCall.kind === 'voice'">
+        <span class="mode-pill active"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg><span class="mode-label">Audio</span></span>
+      </div>
+      <button class="mode-pill" (click)="openAddPeopleFromCall()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.6 2.9-5.5 6.5-5.5s6.5 1.9 6.5 5.5"/><path d="M18 8v6M15 11h6"/></svg><span class="mode-label">Add people</span></button>
+    </header>
+    <div class="call-body">
+      <div class="call-grid" [class.cols-3]="groupCallTiles().length >= 5">
+        <div class="call-tile" *ngFor="let tile of groupCallTiles(); trackBy: trackGroupTile" [style.background]="memberGradient(tile.member)" [style.color]="memberTextColor(tile.member)">
+          <ng-container *ngIf="groupDisplayKind() === 'video'">
+            <video *ngIf="tile.isMe" class="local-video" data-peer-id="me" muted autoplay playsinline></video>
+            <video *ngIf="!tile.isMe" class="remote-video" [attr.data-peer-id]="tile.member.id" autoplay playsinline></video>
+            <span class="tile-fallback" [hidden]="tileHasStream(tile)">{{ initials(tile.member.fullName) }}</span>
+          </ng-container>
+          <ng-container *ngIf="groupDisplayKind() === 'voice'">
+            <span class="tile-fallback">{{ initials(tile.member.fullName) }}</span>
+            <audio *ngIf="!tile.isMe" class="remote-audio" [attr.data-peer-id]="tile.member.id" autoplay></audio>
+          </ng-container>
+          <span class="name-pill"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path *ngIf="tile.isMe && callMuted" d="M4 4l16 16"/></svg>{{ tile.isMe ? 'You' : tile.member.fullName }}</span>
+        </div>
+      </div>
+    </div>
+    <p class="call-error" *ngIf="groupCallError">{{ groupCallError }}</p>
+    <footer class="call-controls-bar">
+      <button class="control-btn" [class.off]="callMuted" (click)="toggleGroupCallMute()" [attr.aria-label]="callMuted ? 'Unmute' : 'Mute'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/><path *ngIf="callMuted" d="M4 4l16 16"/></svg></button>
+      <button class="control-btn" *ngIf="activeGroupCall.kind === 'video'" [class.off]="callCameraOff" (click)="toggleGroupCallCamera()" aria-label="Camera"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/><path *ngIf="callCameraOff" d="M4 4l16 16"/></svg></button>
+      <button class="control-btn" *ngIf="activeGroupCall.kind === 'video'" [class.sharing]="screenSharing" (click)="toggleScreenShare()" [attr.aria-label]="screenSharing ? 'Stop sharing screen' : 'Share screen'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 8v5M9.5 10.5 12 8l2.5 2.5M8 20h8"/></svg></button>
+      <button class="control-btn" [class.off]="!callSpeakerOn" (click)="toggleGroupCallSpeaker()" aria-label="Speaker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path *ngIf="!callSpeakerOn" d="M17 9l5 6M22 9l-5 6"/></svg></button>
+      <button class="end-pill" (click)="leaveGroupCall()"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.13.96.36 1.9.7 2.8a2 2 0 0 1-.45 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.45c.9.34 1.84.57 2.8.7A2 2 0 0 1 22 16.9Z"/></svg> Leave call</button>
+      <button class="end-all-pill" *ngIf="activeGroupCall.starterId === me?.id" (click)="endGroupCallForAll()">End for all</button>
+    </footer>
+  </div>
+
+  <div class="call-screen incoming" *ngIf="incomingCall && incomingCall.caller">
+    <span class="avatar" [style.background]="memberGradient(incomingCall.caller)" [style.color]="memberTextColor(incomingCall.caller)">{{ initials(incomingCall.caller.fullName) }}</span>
+    <h2>{{ incomingCall.caller.fullName }}</h2>
+    <p>Incoming {{ incomingCall.kind === 'voice' ? 'voice' : 'video' }} call…</p>
+    <div class="incoming-actions">
+      <button class="decline-pill" (click)="declineIncoming()">Decline</button>
+      <button class="accept-pill" (click)="acceptIncoming()">Accept</button>
+    </div>
+  </div>
+
+  <div class="call-screen incoming" *ngIf="incomingGroupCall && incomingGroupCall.starter">
+    <span class="avatar" [style.background]="memberGradient(incomingGroupCall.starter)" [style.color]="memberTextColor(incomingGroupCall.starter)">{{ initials(incomingGroupCall.starter.fullName) }}</span>
+    <h2>{{ incomingGroupCall.conversationName || 'Group chat' }}</h2>
+    <p>{{ incomingGroupCall.starter.fullName }} started a group {{ incomingGroupCall.kind === 'voice' ? 'voice' : 'video' }} call…</p>
+    <div class="incoming-actions">
+      <button class="decline-pill" (click)="declineIncomingGroupCall()">Decline</button>
+      <button class="accept-pill" (click)="acceptIncomingGroupCall()">Accept</button>
+    </div>
+  </div>
+
+  <!-- Photo enlarge overlay -->
+  <div class="photo-overlay" *ngIf="enlargedPhotoUrl" (click)="closePhotoOverlay()" role="dialog" aria-label="Enlarged photo">
+    <button class="photo-overlay-close" (click)="closePhotoOverlay()" aria-label="Close photo">×</button>
+    <img *ngIf="photoObjectUrl(enlargedPhotoUrl) as src" [src]="src" alt="Shared photo, enlarged" (click)="$event.stopPropagation()" />
+    <p class="photo-failed" *ngIf="photoFailedFor(enlargedPhotoUrl)">Photo could not be loaded.</p>
+  </div>
+
+  <div class="toast" *ngIf="toast">{{ toast }}</div>
+</div>

@@ -1,0 +1,29 @@
+{
+  "dependencies": {
+    "bcryptjs": "3.0.3",
+    "cors": "2.8.6",
+    "dotenv": "18.0.10",
+    "express": "5.3.0",
+    "helmet": "8.3.0",
+    "jsonwebtoken": "9.0.3",
+    "pg": "8.23.1"
+  },
+  "description": "Re-Stone Chat API (Node.js + Express + PostgreSQL) \u2014 private chat for family and class",
+  "devDependencies": {
+    "supertest": "7.3.2"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "main": "src/server.js",
+  "name": "familychat-backend",
+  "private": true,
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "migrate": "node scripts/migrate.js",
+    "seed": "node scripts/seed.js",
+    "start": "node src/server.js",
+    "test": "node --test --test-concurrency=1 tests/auth.test.js tests/members.test.js tests/conversations.test.js tests/messages.test.js tests/calls.test.js tests/register.test.js tests/groupCalls.test.js tests/reports.test.js tests/settings.test.js tests/admin.test.js tests/redesign3.test.js"
+  },
+  "version": "1.0.0"
+}
