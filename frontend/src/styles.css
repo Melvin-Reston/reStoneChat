@@ -263,21 +263,25 @@ svg { display: block; }
 }
 .emoji-btn:hover { background: #fff; }
 .send-btn {
-  height: 40px; border-radius: 99px; background: var(--green); color: #fff;
-  font-size: 14px; font-weight: 700; padding: 0 18px; flex: none;
-  display: flex; align-items: center; gap: 7px;
+  width: 40px; height: 40px; border-radius: 50%; background: var(--green); color: #fff;
+  padding: 0; flex: none;
+  display: grid; place-items: center;
 }
 .send-btn:hover { background: var(--green-dark); }
 .send-btn:disabled { opacity: .5; }
-.send-btn svg { width: 14px; height: 14px; }
+.send-btn svg { width: 18px; height: 18px; }
 .composer-hint { text-align: center; font-size: 11.5px; color: var(--muted-2); margin-top: 7px; }
 .photo-preview {
-  display: flex; align-items: center; gap: 10px; background: var(--panel);
-  border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; margin-bottom: 8px;
+  display: inline-flex; position: relative; background: transparent;
+  border: none; border-radius: 0; padding: 0; margin-bottom: 8px;
 }
-.photo-preview img { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; }
-.photo-preview span { flex: 1; font-size: 13px; color: var(--muted); }
-.photo-preview button { color: var(--green); font-weight: 600; }
+.photo-preview img { width: 88px; height: 88px; object-fit: cover; border-radius: 12px; }
+.photo-preview-remove {
+  position: absolute; top: -8px; right: -8px; width: 26px; height: 26px; border-radius: 50%;
+  background: var(--panel); border: 1px solid var(--line); color: var(--text);
+  font-size: 16px; line-height: 1; display: grid; place-items: center;
+  box-shadow: var(--shadow-lg);
+}
 
 /* ---------- Emoji picker ---------- */
 .emoji-picker {
@@ -605,7 +609,7 @@ svg { display: block; }
   .mode-pill { padding: 0 12px; }
   .mode-pill .mode-label { display: none; }
   .composer-hint { display: none; }
-  .send-btn { padding: 0 14px; }
+  .send-btn { padding: 0; }
   .chat-header-name { font-size: 15px; }
 }
 
@@ -964,4 +968,16 @@ svg { display: block; }
   .call-menu-wrap, .avatar-menu-wrap { position: relative; display: flex; }
   .topbar-call-menu, .topbar-avatar-menu { top: calc(100% + 8px); right: 0; }
   .topbar-admin-btn { margin: 0; height: 38px; padding: 0 14px; }
+}
+
+/* ---------- Mobile chat cleanup (≤900px) ---------- */
+/* The per-message ⋯ (Report) button, the per-message reaction smiley, and
+   the composer emoji button are hidden on phones, where they crowd the
+   bubbles and the input row; the phone keyboard already has emoji. All
+   three stay on desktop, where there is room and no emoji keyboard key.
+   This block is last in the file so it wins over the base rules above. */
+@media (max-width: 900px) {
+  .msg-menu-btn { display: none; }
+  .react-add { display: none; }
+  .emoji-btn { display: none; }
 }

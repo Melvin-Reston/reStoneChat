@@ -169,17 +169,16 @@
       <div class="composer-zone">
         <div class="photo-preview" *ngIf="photoDataUrl">
           <img [src]="photoDataUrl" alt="Photo to send" />
-          <span>{{ photoName }}</span>
-          <button (click)="clearPhoto()">Remove</button>
+          <button class="photo-preview-remove" (click)="clearPhoto()" aria-label="Remove photo">×</button>
         </div>
         <div class="composer-row">
           <input type="file" #photoInput accept="image/png,image/jpeg,image/webp,image/gif" hidden (change)="onPhotoPicked($event)" />
           <button class="attach-btn" (click)="photoInput.click()" aria-label="Add a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 12-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 4.4a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L15 7.5"/></svg></button>
           <div class="input-pill">
             <button class="emoji-btn" (click)="toggleEmojiPicker()" aria-label="Emoji picker">😊</button>
-            <textarea rows="1" [placeholder]="'Write a message to ' + displayName(selected) + '…'" [(ngModel)]="composerText" (keydown)="onComposerKey($event)"></textarea>
+            <textarea rows="1" placeholder="Message" [(ngModel)]="composerText" (keydown)="onComposerKey($event)"></textarea>
           </div>
-          <button class="send-btn" (click)="sendMessage()" [disabled]="sending || (!composerText.trim() && !photoDataUrl)" aria-label="Send">Send <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3-7.5L3 11.5Z"/></svg></button>
+          <button class="send-btn" (click)="sendMessage()" [disabled]="sending || (!composerText.trim() && !photoDataUrl)" aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3-7.5L3 11.5Z"/></svg></button>
         </div>
         <p class="composer-hint">Press Enter to send, Shift + Enter for a new line. Photos must be {{ maxUploadMb() }} MB or smaller.</p>
         <div class="emoji-picker" [class.open]="emojiPickerOpen">

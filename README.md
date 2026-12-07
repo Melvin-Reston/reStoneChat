@@ -460,3 +460,32 @@ modal labels/divider, supervised Settings with no banner while Family
 & Check-in still works, 1-to-1 + group calls, and 0px horizontal
 overflow at 1440px and 390px. Screenshots were compared block by block
 against Melvin's five screenshots for the affected areas.
+
+## Mobile chat cleanup — 7 fixes from Melvin's phone screenshots (no new migration)
+
+Frontend only, over Redesign 3 Fix 1. No backend change, no new migration:
+run `npm run migrate` as usual; it must report 001–005 "Already applied".
+
+1. The per-message ⋯ (Report message) button is hidden on phones
+   (900px and narrower). Reporting still works from desktop.
+2. The per-message reaction 😊 button beside each bubble is hidden on
+   phones, where it crowded the bubbles. Reactions still work from
+   desktop, and existing reaction pills on messages still show and can
+   still be tapped.
+3. The Send button is now just the paper-plane icon: a 40px round green
+   button, no "Send" word, on phone and desktop.
+4. The emoji 😊 button inside the chat box is hidden on phones — the
+   phone keyboard already has emoji. It stays on desktop.
+5. The chat box placeholder is now just "Message".
+6. Attaching a photo shows only the photo with a small × button at its
+   corner to remove it — no filename, no "Remove" word.
+7. Popups now close when you tap outside them: the per-message reaction
+   picker, the Report message popup, and the composer emoji picker
+   (they previously only closed by pressing the same button again).
+   Esc closes them too. The modals already closed on a backdrop tap
+   and still do. Sending a message also closes the emoji picker.
+
+Checked with a production `ng build` (passes; only the known 500 kB
+budget warning, same as before) and by reading the built bundle: the
+mobile hide rule, the icon-only Send, the "Message" placeholder, the
+photo × button, and the outside-click code are all in the built files.

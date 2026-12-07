@@ -615,17 +615,35 @@ export class ChatComponent implements OnInit, OnDestroy {
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
-    if (!target.closest || !target.closest('.row-menu-wrap')) this.closeRowMenus();
+    const inside = (selector: string): boolean => !!target.closest && !!target.closest(selector);
+    if (!inside('.row-menu-wrap')) this.closeRowMenus();
     // Outside-click close for the avatar / call menus (the toggle buttons and
     // the menus themselves handle their own clicks, so they are excluded).
-    if (
-      target.closest &&
-      !target.closest('.avatar-menu-wrap, .call-menu, .me-avatar-btn, .call-pill')
-    ) {
+    if (!inside('.avatar-menu-wrap, .call-menu, .me-avatar-btn, .call-pill')) {
       const wasOpen = this.avatarMenuOpen || this.callMenuOpen;
       this.closeMenus();
       if (wasOpen) this.refreshView();
     }
+    // Outside-click close for the small popups: the per-message reaction
+    // picker, the per-message Report menu, and the composer emoji picker.
+    // The modals already close on their backdrop; these three had no
+    // outside-click handling, so once open they could only be closed by
+    // pressing the same button again. Their toggle buttons and the popups
+    // themselves are excluded, so opening one does not instantly close it.
+    let popupsChanged = false;
+    if (this.reactMenuFor !== null && !inside('.react-menu, .react-add')) {
+      this.reactMenuFor = null;
+      popupsChanged = true;
+    }
+    if (this.reportMenuFor !== null && !inside('.msg-menu, .msg-menu-btn')) {
+      this.reportMenuFor = null;
+      popupsChanged = true;
+    }
+    if (this.emojiPickerOpen && !inside('.emoji-picker, .emoji-btn')) {
+      this.emojiPickerOpen = false;
+      popupsChanged = true;
+    }
+    if (popupsChanged) this.refreshView();
   }
 
   openViewFromMenu(view: 'family' | 'photos' | 'calls' | 'settings') {
@@ -965,6 +983,12 @@ export class ChatComponent implements OnInit, OnDestroy {
       this.closeMenus();
       this.refreshView();
     }
+    if (this.reactMenuFor !== null || this.reportMenuFor !== null || this.emojiPickerOpen) {
+      this.reactMenuFor = null;
+      this.reportMenuFor = null;
+      this.emojiPickerOpen = false;
+      this.refreshView();
+    }
   }
 
   // ---------- Selecting and loading messages ----------
@@ -1089,6 +1113,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       next: () => {
         this.composerText = '';
         this.clearPhoto();
+        this.emojiPickerOpen = false;
         this.sending = false;
         this.loadMessages(true);
         this.loadConversations(true);
