@@ -39,6 +39,17 @@ export class ChatService {
     );
   }
 
+  leaveGroup(id: number) {
+    return this.http.post<{ left: boolean; deleted: boolean }>(
+      `${this.base}/conversations/${id}/leave`,
+      {}
+    );
+  }
+
+  deleteGroup(id: number) {
+    return this.http.delete<{ removed: boolean }>(`${this.base}/conversations/${id}`);
+  }
+
   listMessages(id: number) {
     return this.http.get<{ messages: ChatMessage[] }>(`${this.base}/conversations/${id}/messages`);
   }
@@ -221,6 +232,10 @@ export class ChatService {
   listAdminGroups(q: string) {
     const params = new URLSearchParams({ q });
     return this.http.get<{ groups: AdminGroup[] }>(`${this.base}/admin/groups?${params.toString()}`);
+  }
+
+  deleteAdminGroup(id: number) {
+    return this.http.delete<{ removed: boolean }>(`${this.base}/admin/groups/${id}`);
   }
 
   archiveAdminGroup(id: number) {

@@ -48,6 +48,8 @@ function createApp() {
   router.post('/conversations/private', requireAuth, conversations.createPrivate);
   router.get('/conversations/:id', requireAuth, conversations.getConversation);
   router.post('/conversations/:id/members', requireAuth, conversations.addMembers);
+  router.post('/conversations/:id/leave', requireAuth, conversations.leaveGroup);
+  router.delete('/conversations/:id', requireAuth, conversations.deleteGroup);
   router.get('/conversations/:id/photos', requireAuth, conversations.listPhotos);
   router.get('/conversations/:id/messages', requireAuth, messages.listMessages);
   router.post('/conversations/:id/messages', requireAuth, messages.sendMessage);
@@ -61,6 +63,7 @@ function createApp() {
   router.get('/admin/groups', requireAuth, requireRole('admin', 'superuser'), admin.listGroups);
   router.post('/admin/groups/:id/archive', requireAuth, requireRole('admin', 'superuser'), admin.archiveGroup);
   router.post('/admin/groups/:id/restore', requireAuth, requireRole('admin', 'superuser'), admin.restoreGroup);
+  router.delete('/admin/groups/:id', requireAuth, requireRole('admin', 'superuser'), conversations.deleteGroup);
 
   router.get('/admin/settings', requireAuth, requireRole('superuser'), settings.getSystemSettings);
   router.patch('/admin/settings', requireAuth, requireRole('superuser'), settings.updateSystemSettings);

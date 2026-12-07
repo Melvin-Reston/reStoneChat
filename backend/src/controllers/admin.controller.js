@@ -47,7 +47,7 @@ async function overview(req, res) {
 
 // GET /api/admin/groups?q= — admin/superuser only. Real group conversations only:
 // name, member count, created date, last-message time, creator name, archived status.
-// No group delete exists and none is offered.
+// Deleting is a separate endpoint (DELETE /api/admin/groups/:id).
 async function listGroups(req, res) {
   const q = String(req.query.q || '').trim();
   const params = [];

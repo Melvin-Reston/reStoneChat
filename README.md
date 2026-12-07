@@ -489,3 +489,42 @@ Checked with a production `ng build` (passes; only the known 500 kB
 budget warning, same as before) and by reading the built bundle: the
 mobile hide rule, the icon-only Send, the "Message" placeholder, the
 photo × button, and the outside-click code are all in the built files.
+
+## Delete / leave group, long-press reactions, fixed composer — over the mobile chat fix (no new migration)
+
+Frontend + backend, over the mobile chat cleanup. No new migration: run
+`npm run migrate` as usual; it must report 001–005 "Already applied".
+
+### Delete a group, leave a group
+- Any member can leave a group from its info panel (the "i" button, where
+  the members are listed): Group → Leave group. The group stays for the
+  others. When the last member leaves, the group itself is deleted.
+- Delete group is in the same info panel and in Group management (Admin
+  console → Groups → ⋯ → Delete). Only the person who created the group,
+  or an admin/superuser, can delete it; other members get Leave instead.
+  Deleting removes the group, its messages, reactions and reports for
+  everyone. Both actions ask for confirmation first.
+- New endpoints: POST /api/conversations/:id/leave,
+  DELETE /api/conversations/:id, DELETE /api/admin/groups/:id. Private
+  chats can neither be left nor deleted.
+
+### Long-press a message to react
+- Press and hold any message bubble for half a second to open the
+  reaction picker. This is the way to react on a phone now that the
+  per-message 😊 button is hidden there. Scrolling (moving the finger)
+  or lifting it sooner cancels the press, and a tap right after a
+  long-press does not enlarge a photo by mistake.
+
+### Composer stays at the bottom
+- The chat column was missing `min-height: 0` (the sidebar already had
+  it), so a long conversation stretched the whole column and pushed the
+  chat box below the screen. The column and the messages list now both
+  have it, so the messages scroll inside the screen and the chat box
+  stays fixed at the bottom, on phone and desktop.
+
+Checked with a production `ng build` (passes; only the known 500 kB
+budget warning) and the full backend suite: 99 tests pass, including
+6 new ones for leaving (stays for others, last one out deletes the
+group, non-member and private-chat guards) and deleting (creator can,
+other member cannot with 403, admin can including from the admin
+route, missing group 404, private chat refused).

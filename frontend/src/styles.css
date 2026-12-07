@@ -148,7 +148,7 @@ svg { display: block; }
 .presence.offline { background: #C4CFC7; }
 
 /* ---------- Conversation ---------- */
-.chat { display: flex; flex-direction: column; min-width: 0; position: relative; background: var(--chat-bg); }
+.chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; position: relative; background: var(--chat-bg); }
 .chat-header {
   background: var(--panel); border-bottom: 1px solid var(--line);
   padding: 10px 20px; display: flex; align-items: center; gap: 12px; position: relative; z-index: 5;
@@ -182,7 +182,7 @@ svg { display: block; }
 .back-btn { display: none; }
 .header-divider { width: 1px; height: 26px; background: var(--line); }
 
-.messages { flex: 1; overflow-y: auto; padding: 18px 28px 10px; }
+.messages { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 28px 10px; }
 .date-divider { display: flex; justify-content: center; margin: 14px 0 6px; }
 .date-divider span {
   background: var(--panel); border: 1px solid var(--line); border-radius: 99px;
@@ -344,6 +344,8 @@ svg { display: block; }
 }
 .more-row:hover { background: var(--bg); }
 .more-row span:last-child { color: var(--muted-2); }
+.more-row.danger-row { color: var(--red); font-weight: 600; }
+.more-row.danger-row span:last-child { color: var(--red); }
 
 /* ---------- Call banner ---------- */
 .call-banner {
@@ -980,4 +982,7 @@ svg { display: block; }
   .msg-menu-btn { display: none; }
   .react-add { display: none; }
   .emoji-btn { display: none; }
+  /* Long-press replaces the tap-and-hold text menu on phones: no callout,
+     and the bubble itself is not selectable while held. */
+  .bubble { -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
 }

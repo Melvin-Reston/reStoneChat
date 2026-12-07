@@ -277,6 +277,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (this.listTimer) clearInterval(this.listTimer);
     if (this.messagesTimer) clearInterval(this.messagesTimer);
     if (this.incomingTimer) clearInterval(this.incomingTimer);
+    this.clearPressTimer();
     this.stopAdminPolling();
     this.stopCallTimer();
     this.stopGroupCallTimer();
@@ -615,6 +616,10 @@ export class ChatComponent implements OnInit, OnDestroy {
   @HostListener('document:click', ['$event'])
   onDocumentClick(event: MouseEvent): void {
     const target = event.target as HTMLElement;
+    // The tap that ends a long-press must not close the reaction picker
+    // it just opened (the click after pointerup lands on the bubble,
+    // outside the picker).
+    if (this.longPressFiredAt && Date.now() - this.longPressFiredAt < 1000) return;
     const inside = (selector: string): boolean => !!target.closest && !!target.closest(selector);
     if (!inside('.row-menu-wrap')) this.closeRowMenus();
     // Outside-click close for the avatar / call menus (the toggle buttons and
@@ -964,6 +969,13 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.refreshView();
   }
 
+  // A photo tap right after a long-press is the end of that long-press,
+  // not a tap to enlarge, so it is ignored for a moment.
+  onPhotoClick(url: string | null): void {
+    if (Date.now() < this.suppressPhotoClickUntil) return;
+    this.openPhotoOverlay(url);
+  }
+
   closePhotoOverlay(): void {
     this.enlargedPhotoUrl = null;
     this.refreshView();
@@ -1127,6 +1139,52 @@ export class ChatComponent implements OnInit, OnDestroy {
     });
   }
 
+  // ---------- Long-press a message to react ----------
+  // The per-message 😊 button is hidden on phones, so on a phone the way
+  // to react is to press and hold the message bubble for half a second.
+  // Moving the finger (scrolling) or lifting it sooner cancels the press.
+  private pressTimer: number | null = null;
+  private pressStartX = 0;
+  private pressStartY = 0;
+  private longPressFiredAt = 0;
+  private suppressPhotoClickUntil = 0;
+
+  onMsgPressStart(msg: ChatMessage, event: PointerEvent): void {
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    this.pressStartX = event.clientX;
+    this.pressStartY = event.clientY;
+    this.clearPressTimer();
+    this.pressTimer = window.setTimeout(() => {
+      this.pressTimer = null;
+      this.longPressFiredAt = Date.now();
+      this.suppressPhotoClickUntil = Date.now() + 700;
+      this.reactMenuFor = msg.id;
+      this.reportMenuFor = null;
+      this.refreshView();
+    }, 500);
+  }
+
+  onMsgPressMove(event: PointerEvent): void {
+    if (this.pressTimer === null) return;
+    if (
+      Math.abs(event.clientX - this.pressStartX) > 10 ||
+      Math.abs(event.clientY - this.pressStartY) > 10
+    ) {
+      this.clearPressTimer();
+    }
+  }
+
+  onMsgPressEnd(): void {
+    this.clearPressTimer();
+  }
+
+  private clearPressTimer(): void {
+    if (this.pressTimer !== null) {
+      clearTimeout(this.pressTimer);
+      this.pressTimer = null;
+    }
+  }
+
   toggleReaction(msg: ChatMessage, emoji: string) {
     this.reactMenuFor = null;
     this.chat.toggleReaction(msg.id, emoji).subscribe({
@@ -1262,6 +1320,62 @@ export class ChatComponent implements OnInit, OnDestroy {
         this.refreshView();
       },
       error: (err) => (this.addError = err?.error?.error || 'Could not add those members.'),
+    });
+  }
+
+  // ---------- Leaving and deleting a group ----------
+  // The group can be left from its info panel (where the members are
+  // listed), and deleted from there or from Group management. Only the
+  // person who created the group, or an admin, can delete it.
+  canDeleteGroup(): boolean {
+    return (
+      !!this.selected &&
+      this.selected.kind === 'group' &&
+      (this.isAdminOrSuper() || this.selected.createdBy === this.me?.id)
+    );
+  }
+
+  leaveGroup() {
+    const conv = this.selected;
+    if (!conv || conv.kind !== 'group') return;
+    if (
+      !window.confirm(
+        `Leave "${this.displayName(conv)}"? You will stop seeing its messages. A member can add you back later.`
+      )
+    )
+      return;
+    this.chat.leaveGroup(conv.id).subscribe({
+      next: () => {
+        this.closeDetails();
+        this.selected = null;
+        this.messages = [];
+        this.loadConversations(true);
+        this.showToast('You left the group.');
+        this.refreshView();
+      },
+      error: (err) => this.showToast(err?.error?.error || 'Could not leave that group.'),
+    });
+  }
+
+  deleteGroup() {
+    const conv = this.selected;
+    if (!conv || conv.kind !== 'group' || !this.canDeleteGroup()) return;
+    if (
+      !window.confirm(
+        `Delete "${this.displayName(conv)}" for everyone? Its messages and photos will be gone for all members. This cannot be undone.`
+      )
+    )
+      return;
+    this.chat.deleteGroup(conv.id).subscribe({
+      next: () => {
+        this.closeDetails();
+        this.selected = null;
+        this.messages = [];
+        this.loadConversations(true);
+        this.showToast('Group deleted.');
+        this.refreshView();
+      },
+      error: (err) => this.showToast(err?.error?.error || 'Could not delete that group.'),
     });
   }
 
@@ -2458,6 +2572,29 @@ export class ChatComponent implements OnInit, OnDestroy {
         this.refreshView();
       },
       error: (err) => this.showToast(err?.error?.error || 'Could not restore that group.'),
+    });
+  }
+
+  deleteAdminGroup(group: AdminGroup) {
+    if (
+      !window.confirm(
+        `Delete "${group.name || 'Group chat'}" for everyone? Its messages and photos will be gone for all members. This cannot be undone.`
+      )
+    )
+      return;
+    this.chat.deleteAdminGroup(group.id).subscribe({
+      next: () => {
+        this.loadAdminGroups();
+        this.loadAdminOverview();
+        if (this.selected?.id === group.id) {
+          this.selected = null;
+          this.messages = [];
+          this.loadConversations(true);
+        }
+        this.showToast('Group deleted.');
+        this.refreshView();
+      },
+      error: (err) => this.showToast(err?.error?.error || 'Could not delete that group.'),
     });
   }
 

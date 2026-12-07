@@ -159,3 +159,129 @@ test('duplicate group names are refused (exact, case, and whitespace), archived 
     .send({ name: 'Duplicate Check Group', memberIds: [memberB.id] });
   assert.equal(reuse.status, 201);
 });
+
+async function makeGroup(token, name, memberIds) {
+  const res = await request(app)
+    .post('/api/conversations')
+    .set('Authorization', `Bearer ${token}`)
+    .send({ name, memberIds });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return res.body.conversation;
+}
+
+async function listIds(token, tab) {
+  const res = await request(app)
+    .get(`/api/conversations?tab=${tab || 'all'}`)
+    .set('Authorization', `Bearer ${token}`);
+  assert.equal(res.status, 200);
+  return res.body.conversations.map((c) => c.id);
+}
+
+test('a member can leave a group; the group stays for the others', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const ben = await tokenFor('ben', 'Ben12345');
+  const group = await makeGroup(anna, 'Leave Stays Group', [memberB.id]);
+  const res = await request(app)
+    .post(`/api/conversations/${group.id}/leave`)
+    .set('Authorization', `Bearer ${ben}`)
+    .send({});
+  assert.equal(res.status, 200);
+  assert.equal(res.body.left, true);
+  assert.equal(res.body.deleted, false);
+  assert.ok(!(await listIds(ben)).includes(group.id));
+  assert.ok((await listIds(anna)).includes(group.id));
+});
+
+test('when the last member leaves, the group is deleted', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const ben = await tokenFor('ben', 'Ben12345');
+  const group = await makeGroup(anna, 'Last Leaves Group', [memberB.id]);
+  await request(app)
+    .post(`/api/conversations/${group.id}/leave`)
+    .set('Authorization', `Bearer ${ben}`)
+    .send({});
+  const res = await request(app)
+    .post(`/api/conversations/${group.id}/leave`)
+    .set('Authorization', `Bearer ${anna}`)
+    .send({});
+  assert.equal(res.status, 200);
+  assert.equal(res.body.deleted, true);
+  assert.ok(!(await listIds(anna)).includes(group.id));
+  const gone = await request(app)
+    .get(`/api/conversations/${group.id}`)
+    .set('Authorization', `Bearer ${anna}`);
+  assert.equal(gone.status, 404);
+});
+
+test('a non-member cannot leave a group, and a private chat cannot be left', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const group = await makeGroup(anna, 'Leave Guards Group', [memberB.id]);
+  const outsider = await request(app)
+    .post(`/api/conversations/${group.id}/leave`)
+    .set('Authorization', `Bearer ${outsiderToken}`)
+    .send({});
+  assert.equal(outsider.status, 404);
+  const priv = await request(app)
+    .post('/api/conversations/private')
+    .set('Authorization', `Bearer ${anna}`)
+    .send({ memberId: memberB.id });
+  const bad = await request(app)
+    .post(`/api/conversations/${priv.body.conversation.id}/leave`)
+    .set('Authorization', `Bearer ${anna}`)
+    .send({});
+  assert.equal(bad.status, 400);
+});
+
+test('the creator can delete a group for everyone, messages included', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const ben = await tokenFor('ben', 'Ben12345');
+  const group = await makeGroup(anna, 'Creator Deletes Group', [memberB.id]);
+  await request(app)
+    .post(`/api/conversations/${group.id}/messages`)
+    .set('Authorization', `Bearer ${anna}`)
+    .send({ body: 'bye for now' });
+  const res = await request(app)
+    .delete(`/api/conversations/${group.id}`)
+    .set('Authorization', `Bearer ${anna}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.removed, true);
+  assert.ok(!(await listIds(anna)).includes(group.id));
+  assert.ok(!(await listIds(ben)).includes(group.id));
+  const messages = await request(app)
+    .get(`/api/conversations/${group.id}/messages`)
+    .set('Authorization', `Bearer ${anna}`);
+  assert.equal(messages.status, 404);
+});
+
+test('a member who did not create the group cannot delete it, but an admin can', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const ben = await tokenFor('ben', 'Ben12345');
+  const admin = await tokenFor('admin', 'Admin1234');
+  const group = await makeGroup(anna, 'Admin Deletes Group', [memberB.id]);
+  const denied = await request(app)
+    .delete(`/api/conversations/${group.id}`)
+    .set('Authorization', `Bearer ${ben}`);
+  assert.equal(denied.status, 403);
+  const removed = await request(app)
+    .delete(`/api/admin/groups/${group.id}`)
+    .set('Authorization', `Bearer ${admin}`);
+  assert.equal(removed.status, 200);
+  assert.equal(removed.body.removed, true);
+  assert.ok(!(await listIds(anna)).includes(group.id));
+});
+
+test('deleting a group that does not exist is a 404, a private chat cannot be deleted', async () => {
+  const anna = await tokenFor('anna', 'Anna1234');
+  const missing = await request(app)
+    .delete('/api/conversations/999999')
+    .set('Authorization', `Bearer ${anna}`);
+  assert.equal(missing.status, 404);
+  const priv = await request(app)
+    .post('/api/conversations/private')
+    .set('Authorization', `Bearer ${anna}`)
+    .send({ memberId: memberB.id });
+  const bad = await request(app)
+    .delete(`/api/conversations/${priv.body.conversation.id}`)
+    .set('Authorization', `Bearer ${anna}`);
+  assert.equal(bad.status, 400);
+});

@@ -1,5 +1,5 @@
 const db = require('../db');
-const { badRequest, notFound } = require('../utils/httpError');
+const { badRequest, forbidden, notFound } = require('../utils/httpError');
 const { publicUser } = require('../utils/users');
 const { withTransaction } = require('../db');
 
@@ -246,6 +246,56 @@ async function addMembers(req, res) {
   res.json({ conversation: await shapeConversation(conv.rows[0], req.user.id) });
 }
 
+// POST /api/conversations/:id/leave — group only. Any member can leave.
+// The group stays for the remaining members; when the last member leaves,
+// the group itself is deleted, messages included.
+async function leaveGroup(req, res) {
+  const id = Number(req.params.id);
+  await requireMembership(id, req.user.id);
+  const conv = await db.query('SELECT * FROM conversations WHERE id = $1', [id]);
+  if (!conv.rows[0] || conv.rows[0].kind !== 'group') {
+    throw badRequest('You can only leave a group chat.');
+  }
+  const deleted = await withTransaction(async (client) => {
+    await client.query(
+      'DELETE FROM conversation_members WHERE conversation_id = $1 AND user_id = $2',
+      [id, req.user.id]
+    );
+    const remaining = await client.query(
+      'SELECT COUNT(*)::int AS n FROM conversation_members WHERE conversation_id = $1',
+      [id]
+    );
+    if (remaining.rows[0].n === 0) {
+      await client.query('DELETE FROM conversations WHERE id = $1', [id]);
+      return true;
+    }
+    return false;
+  });
+  res.json({ left: true, deleted });
+}
+
+// DELETE /api/conversations/:id and DELETE /api/admin/groups/:id — group
+// only. The person who created the group, or an admin/superuser, can
+// delete the whole group for everyone. Deleting the conversation row
+// cascades to memberships, messages, reactions, reads, group calls and
+// reports (migrations 001–004); 1-to-1 call records keep a null
+// conversation (migration 002). Uploaded photo files are not removed
+// from disk, the same as deleting a single message.
+async function deleteGroup(req, res) {
+  const id = Number(req.params.id);
+  const conv = await db.query('SELECT * FROM conversations WHERE id = $1', [id]);
+  if (!conv.rows[0]) throw notFound('That group was not found.');
+  if (conv.rows[0].kind !== 'group') {
+    throw badRequest('Only a group chat can be deleted.');
+  }
+  const isAdmin = req.user.role === 'admin' || req.user.role === 'superuser';
+  if (!isAdmin && conv.rows[0].created_by !== req.user.id) {
+    throw forbidden('Only the person who created the group, or an admin, can delete it.');
+  }
+  await db.query('DELETE FROM conversations WHERE id = $1', [id]);
+  res.json({ removed: true });
+}
+
 // GET /api/conversations/:id/photos — real shared photos only.
 async function listPhotos(req, res) {
   const id = Number(req.params.id);
@@ -275,6 +325,8 @@ module.exports = {
   createGroup,
   createPrivate,
   addMembers,
+  leaveGroup,
+  deleteGroup,
   listPhotos,
   requireMembership,
   shapeConversation,

@@ -138,14 +138,16 @@
             <span class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i)" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)">{{ initials(msg.senderName) }}</span>
             <span class="avatar msg-avatar spacer" *ngIf="msg.senderId !== me?.id && isGrouped(i)"></span>
             <div class="bubble-wrap">
-              <div class="bubble" [class.emoji-only]="msg.kind === 'text' && isEmojiOnly(msg.body)" [class.bubble-photo]="msg.kind === 'photo'">
+              <div class="bubble" [class.emoji-only]="msg.kind === 'text' && isEmojiOnly(msg.body)" [class.bubble-photo]="msg.kind === 'photo'"
+                (pointerdown)="onMsgPressStart(msg, $event)" (pointermove)="onMsgPressMove($event)"
+                (pointerup)="onMsgPressEnd()" (pointerleave)="onMsgPressEnd()" (pointercancel)="onMsgPressEnd()">
                 <div class="bubble-head" *ngIf="!(msg.kind === 'text' && isEmojiOnly(msg.body))">
                   <span class="bubble-name" *ngIf="msg.senderId === me?.id">You</span>
                   <span class="bubble-name" *ngIf="msg.senderId !== me?.id">{{ msg.senderName }}</span>
                   <span class="bubble-time">{{ timeLabel(msg.createdAt) }} <span class="ticks" *ngIf="msg.senderId === me?.id">{{ seenTicks(msg) }}</span></span>
                 </div>
                 <ng-container *ngIf="msg.kind === 'photo' && msg.photoUrl">
-                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" (click)="openPhotoOverlay(msg.photoUrl)" />
+                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" (click)="onPhotoClick(msg.photoUrl)" />
                   <span class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)">Photo could not be loaded.</span>
                 </ng-container>
                 <span *ngIf="msg.body" [class.photo-caption]="msg.kind === 'photo'">{{ msg.body }}</span>
@@ -425,6 +427,7 @@
                           <button (click)="closeRowMenus(); openAdminGroup(g)">Open</button>
                           <button *ngIf="!g.archived" (click)="closeRowMenus(); archiveAdminGroup(g)">Archive</button>
                           <button *ngIf="g.archived" (click)="closeRowMenus(); restoreAdminGroup(g)">Restore</button>
+                          <button class="danger" (click)="closeRowMenus(); deleteAdminGroup(g)">Delete</button>
                         </span>
                       </span>
                     </td>
@@ -761,6 +764,11 @@
     <h3>More</h3>
     <button class="more-row" (click)="loadPhotos()"><span>Photos shared</span><span>{{ photos.length }}</span></button>
     <button class="more-row"><span>Chat created</span><span>{{ timeLabel(selected.createdAt) }}</span></button>
+    <ng-container *ngIf="selected.kind === 'group'">
+      <h3>Group</h3>
+      <button class="more-row danger-row" (click)="leaveGroup()"><span>Leave group</span><span>›</span></button>
+      <button class="more-row danger-row" *ngIf="canDeleteGroup()" (click)="deleteGroup()"><span>Delete group</span><span>›</span></button>
+    </ng-container>
   </aside>
 
   <!-- New chat modal: new group chat layout + search box for members -->
