@@ -285,6 +285,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.stopCallMedia();
     this.stopGroupPolling();
     this.stopGroupMedia();
+    this.clearPhotoRetryTimers();
     this.revokePhotoUrls();
   }
 
@@ -934,6 +935,12 @@ export class ChatComponent implements OnInit, OnDestroy {
   private photoObjectUrls = new Map<string, string>();
   private photoFetchPending = new Set<string>();
   private photoFetchFailed = new Set<string>();
+  // A photo fetch can fail once while the server is waking up (free hosting
+  // sleeps after idle), so a failed fetch is retried a few times instead of
+  // giving up forever. Only after the retries is it marked failed, and the
+  // user can tap the failed photo to try again.
+  private photoFetchRetries = new Map<string, number>();
+  private photoRetryTimers = new Map<string, number>();
   enlargedPhotoUrl: string | null = null;
 
   photoObjectUrl(url: string | null): string {
@@ -946,12 +953,25 @@ export class ChatComponent implements OnInit, OnDestroy {
       this.chat.fetchPhoto(url).subscribe({
         next: (blob) => {
           this.photoFetchPending.delete(url);
+          this.photoFetchRetries.delete(url);
           this.photoObjectUrls.set(url, URL.createObjectURL(blob));
           this.refreshView();
         },
         error: () => {
           this.photoFetchPending.delete(url);
-          this.photoFetchFailed.add(url);
+          const retries = this.photoFetchRetries.get(url) ?? 0;
+          if (retries < 3) {
+            this.photoFetchRetries.set(url, retries + 1);
+            const delay = [3000, 8000, 15000][retries];
+            const timer = window.setTimeout(() => {
+              this.photoRetryTimers.delete(url);
+              this.photoFetchPending.delete(url);
+              this.refreshView();
+            }, delay);
+            this.photoRetryTimers.set(url, timer);
+          } else {
+            this.photoFetchFailed.add(url);
+          }
           this.refreshView();
         },
       });
@@ -961,6 +981,24 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   photoFailedFor(url: string | null): boolean {
     return !!url && this.photoFetchFailed.has(url);
+  }
+
+  retryPhoto(url: string | null): void {
+    if (!url) return;
+    const timer = this.photoRetryTimers.get(url);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      this.photoRetryTimers.delete(url);
+    }
+    this.photoFetchFailed.delete(url);
+    this.photoFetchRetries.delete(url);
+    this.photoFetchPending.delete(url);
+    this.refreshView();
+  }
+
+  clearPhotoRetryTimers(): void {
+    for (const timer of this.photoRetryTimers.values()) clearTimeout(timer);
+    this.photoRetryTimers.clear();
   }
 
   openPhotoOverlay(url: string | null): void {

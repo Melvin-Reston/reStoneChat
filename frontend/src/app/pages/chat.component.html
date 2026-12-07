@@ -148,7 +148,7 @@
                 </div>
                 <ng-container *ngIf="msg.kind === 'photo' && msg.photoUrl">
                   <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" (click)="onPhotoClick(msg.photoUrl)" />
-                  <span class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)">Photo could not be loaded.</span>
+                  <button type="button" class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)" (click)="retryPhoto(msg.photoUrl); $event.stopPropagation()">Photo could not be loaded. Tap to retry.</button>
                 </ng-container>
                 <span *ngIf="msg.body" [class.photo-caption]="msg.kind === 'photo'">{{ msg.body }}</span>
               </div>
@@ -239,7 +239,7 @@
       <div class="panel-card">
         <p class="empty" *ngIf="allPhotos.length === 0" style="padding: 20px 0;">No photos shared yet.</p>
         <div class="photo-grid" *ngIf="allPhotos.length > 0">
-          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded.</span></button>
+          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
         </div>
       </div>
     </div>
@@ -759,7 +759,7 @@
     <h3>Shared photos</h3>
     <p *ngIf="photos.length === 0" style="font-size:13px;color:var(--muted);">No photos shared in this chat yet.</p>
     <div class="photo-grid" *ngIf="photos.length > 0">
-      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded.</span></button>
+      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
     </div>
     <h3>More</h3>
     <button class="more-row" (click)="loadPhotos()"><span>Photos shared</span><span>{{ photos.length }}</span></button>
@@ -1054,7 +1054,7 @@
   <div class="photo-overlay" *ngIf="enlargedPhotoUrl" (click)="closePhotoOverlay()" role="dialog" aria-label="Enlarged photo">
     <button class="photo-overlay-close" (click)="closePhotoOverlay()" aria-label="Close photo">×</button>
     <img *ngIf="photoObjectUrl(enlargedPhotoUrl) as src" [src]="src" alt="Shared photo, enlarged" (click)="$event.stopPropagation()" />
-    <p class="photo-failed" *ngIf="photoFailedFor(enlargedPhotoUrl)">Photo could not be loaded.</p>
+    <p class="photo-failed" *ngIf="photoFailedFor(enlargedPhotoUrl)" (click)="retryPhoto(enlargedPhotoUrl)">Photo could not be loaded. Tap to retry.</p>
   </div>
 
   <div class="toast" *ngIf="toast">{{ toast }}</div>

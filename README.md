@@ -528,3 +528,55 @@ budget warning) and the full backend suite: 99 tests pass, including
 group, non-member and private-chat guards) and deleting (creator can,
 other member cannot with 403, admin can including from the admin
 route, missing group 404, private chat refused).
+
+## Fix 3 — long link no longer stretches the chat list, video fills the phone, photos retry (2026-12-07)
+
+Apply over the delete/leave/long-press folder. Frontend only, no new
+migration, no backend change. Do not unzip the delete/leave/long-press
+zip, the mobile chat fix, or anything older after this one.
+
+### A long link no longer stretches the chat list
+- A message that is one long link (no spaces) made its chat row grow
+  wider than the phone: the link ran off the right edge, the time and
+  read ticks were pushed out of sight, and the whole list stretched.
+  The row itself looked fine, but the sidebar (a grid item) sized
+  itself to the link because it had no `min-width: 0`.
+- The sidebar, the chat list and the chat row now all have
+  `min-width: 0`, the row also has `overflow: hidden`, and the app
+  itself can no longer scroll sideways. The link preview is clipped
+  with "…" again and the time shows.
+
+### Video call fills the phone screen
+- A 1-to-1 video call used a 16:9 box centred in the middle of the
+  screen, so on a tall phone most of the screen was empty above and
+  below the video. On phones (up to 900px wide) the video now fills
+  the whole area between the header and the call controls, and the
+  picture fills it without being stretched (object-fit: cover).
+  Group calls fill the same way, with the tiles sharing the height.
+
+### Photos retry instead of failing for good
+- If a photo failed to load once — for example while the free server
+  was still waking up — it was marked failed forever for that visit
+  and only ever showed "Photo could not be loaded."
+- A failed photo is now retried automatically after 3, 8 and 15
+  seconds, and only then marked failed. A failed photo says "Photo
+  could not be loaded. Tap to retry." and tapping it tries again at
+  once. This covers the waking-up case; it cannot bring back a photo
+  whose file is truly gone (for example wiped from the server's disk
+  by a redeploy — see the note below).
+
+### Note: where photos live
+- Photos are files on the API server's disk (`backend/uploads`); the
+  database only stores the short file path. A redeploy or restart of
+  the free Render server can wipe those files, so old photos may
+  disappear from the chat even though the messages stay. If photos
+  start disappearing, the durable fix is moving them to proper file
+  storage (a separate job, not this zip).
+
+Checked at phone width (390px) in headless Chromium against the real
+local stack: the long-link row fits the screen with the time visible
+and the preview clipped, the video tile fills the full width and most
+of the height during a real 1-to-1 video call between two phones, and
+a photo loads, then shows tap-to-retry when its file is removed and
+fetches again when tapped. 22 checks, 0 failed. Production `ng build`
+passes (only the known 500 kB budget warning).
