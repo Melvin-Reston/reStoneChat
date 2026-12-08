@@ -99,10 +99,15 @@ admin/superuser, never someone else's message for a regular member.
 Deleting asks first ("Delete this message?" or "Delete this photo?",
 it cannot be undone); confirming removes the message from the chat
 for everyone. Replies quoting a deleted message show "Message
-unavailable". The stored photo file is NOT removed: a local-disk
-photo stays on the server's disk, and a Cloudinary photo stays
-stored (deleting there needs a signed API secret the unsigned-preset
-setup deliberately does not have).
+unavailable". Deleting a photo message also deletes the stored photo
+itself, so it stops taking up storage: a local-disk photo is removed
+from the server's disk, and a Cloudinary photo is destroyed from
+Cloudinary (see "Fix 5" below — destroying from Cloudinary needs two
+extra values in `backend/.env`, and without them the message is still
+deleted and the Cloudinary file is left in place). The message is
+always deleted even if removing the photo fails. The retention purge
+(automatic deletion of old messages) does not yet delete stored
+photos — that is still open.
 
 ### No sender names above messages
 No name is shown above any message bubble — not above your own
@@ -481,9 +486,12 @@ applies to AcadSync uploads.
 
 ## Setup (Windows, Git Bash in VS Code)
 
-This is an upgrade zip: unzip it OVER the Redesign 3 `familychat`
-folder and replace the files. Never unzip Redesign 3, Redesign 2,
-Redesign 1, Batch 3, Batch 2, or Batch 1 after it. Keep your existing
+This is an upgrade zip: unzip it OVER the photo-thumbnail-reply
+`familychat` folder and replace the files. Never unzip the
+photo-thumbnail-reply zip, the Cloudinary photos zip, the
+overflow/video/photo zip, the delete/leave/long-press zip, the mobile
+chat fix, Redesign 3 Fix 1, Redesign 3, Redesign 2, Redesign 1, Batch
+3, Batch 2, or Batch 1 after it. Keep your existing
 `backend/.env` — do not overwrite it. Use the same fresh `familychat`
 database as Batches 1–3 and Redesigns 1–3. Never point it at an
 existing database from another project. Never paste `.env`, a
@@ -492,14 +500,14 @@ password, or a secret into a chat message.
 Run the commands inside the folder you unzipped, one folder at a time.
 
 Backend: change into `backend`, install, then run the migrate step. On
-a Redesign 3 database the migrate step prints "Already applied" for all
-five migrations (001–005) — that is expected, there is no new
-migration in Fix 1. On a fresh database it prints "Applied" for all
-five migrations (001–005).
+a photo-thumbnail-reply database the migrate step prints "Already applied" for all
+six migrations (001–006) — that is expected, there is no new
+migration in this fix. On a fresh database it prints "Applied" for all
+six migrations (001–006).
 Only stop if a different migration error appears. If the migrate step
-says "Already applied 005_superuser_family_settings.sql" on a first
-Redesign 3 run, stop — that means the database is wrong or was already
-used for Redesign 3. Then start the API (it runs at
+says "Already applied 006_add_reply_to.sql" on a first
+photo-thumbnail-reply run, stop — that means the database is wrong or was already
+used for the photo-thumbnail-reply fix. Then start the API (it runs at
 `http://localhost:3001/api`). No new seed step: Redesign 3 accounts,
 chats, messages, and calls carry over, the earliest admin account
 becomes the super user, the system settings are seeded with the
@@ -718,10 +726,12 @@ after this one. No migration to run.
   be guessed, but anyone who has the address can open the picture
   — there is no per-member check on the CDN link itself, only on
   who can see the chat that holds it.
-- Deleting a message or the retention purge removes the message
-  row but leaves its Cloudinary file in place (deleting from
-  Cloudinary needs the API secret, which this build deliberately
-  does not use). At 25 GB free, that is years of family photos.
+- Deleting a photo message also deletes the stored photo (see "Fix 5"
+  below): a local-disk photo is removed from the disk, and a
+  Cloudinary photo is destroyed when the two extra values from Fix 5
+  are set. The retention purge still removes only the message row and
+  leaves the stored photo in place — that is still open, not part of
+  Fix 5.
 - `CLOUDINARY_API_BASE` is only for tests; leave it unset.
 
 Checked with the full backend suite: 101 tests pass, including 2 new
@@ -733,3 +743,97 @@ before; with them a photo uploads with the preset name, nothing is
 written to disk, and the photo renders straight from the CDN.
 14 checks, 0 failed. Production `ng build` passes (only the known
 500 kB budget warning).
+
+## Fix 5 — deleting a photo message also deletes the stored photo (2026-12-08)
+
+Apply over the photo-thumbnail-reply folder. Backend only in effect
+(no frontend behaviour change), no new migration. Do not unzip the
+photo-thumbnail-reply zip or anything older after this one. No
+migration to run.
+
+### Why
+Deleting a message removed it from every chat, but the stored photo
+stayed behind: a local-disk photo kept sitting in `backend/uploads/`,
+and a Cloudinary photo kept counting against the 25 free credits.
+From this fix on, deleting a photo message deletes the stored photo
+itself, on both paths. This covers your own delete, an admin or
+superuser deleting any message, and the "Remove message" action on a
+moderation report.
+
+### Why this needs a secret (read this)
+Uploads use an unsigned Cloudinary preset, which deliberately has no
+API key or secret anywhere — that is why anyone can send a photo
+without the app holding a secret. Deleting from Cloudinary is
+different: only Cloudinary's Admin API can destroy an image, and it
+needs an API key + API secret, signed server-side. So this fix adds
+two new OPTIONAL server-only values. They live only in
+`backend/.env` and in Render's Environment for the API service —
+never in the frontend, never in chat, never in the repo. Uploads
+stay exactly as they are (unsigned preset, no secret needed to send
+photos).
+
+### Set up the two new values (2 minutes, free, no card)
+1. Open the Cloudinary Dashboard (https://cloudinary.com/console)
+   and look at the **API Keys** section (Dashboard → Settings →
+   API Keys also works). Copy the **API Key**.
+2. In the same place, copy the **API Secret**. It is shown once —
+   copy it straight into your own `.env` file and into Render, and
+   never paste it into a chat message.
+3. In `backend/.env` add:
+   CLOUDINARY_API_KEY=<your API Key>
+   CLOUDINARY_API_SECRET=<your API Secret>
+4. On Render, open the API service → Environment and add the same
+   two variables, then redeploy. Until both are set, behaviour is
+   exactly as before: the message is deleted and the Cloudinary
+   file is left in place, and the server logs that Cloudinary
+   delete is not configured. Nothing breaks if you apply the zip
+   before setting them. Local-disk photos are always removed from
+   the disk, with or without these two values.
+
+### What changed
+- New shared helper `backend/src/utils/photoDelete.js`, used by
+  every path that hard-deletes a message: the user/admin
+  `DELETE /api/messages/:id` and the report "Remove message"
+  action. The helper runs only after the message row has actually
+  been deleted — a photo is never deleted for a message that was
+  not deleted.
+- For a Cloudinary URL (`res.cloudinary.com/.../image/upload/...`),
+  the helper takes the `public_id` from the URL — the path after
+  `/image/upload/`, skipping the version segment (`v1234567890`)
+  and any transformation/folder segments, minus the file
+  extension — and calls Cloudinary's destroy for that `public_id`.
+  The call is signed server-side with SHA-1 over
+  `public_id` + timestamp + the API secret (no new npm package;
+  the same fetch-based style as the existing upload).
+- For a local `/api/uploads/<name>` URL, the helper removes the
+  file from the uploads directory (best-effort; a file that is
+  already gone is ignored). Text messages have no photo, so they
+  skip all of this.
+- The message is always deleted even if removing the photo fails:
+  a Cloudinary/network failure is only logged on the server and
+  never blocks or fails the delete, and no 502/500 is ever thrown
+  for a failed photo destroy.
+
+### Still open (not part of this fix)
+The retention purge (automatic deletion of old messages) still
+removes only the message rows and leaves stored photos in place.
+That is the next job if the stored photos from purged messages
+need cleaning up too.
+
+Checked with the full backend suite: 120 tests pass, 0 fail
+(including 7 new ones: destroy is called with the right public_id,
+a failed destroy still deletes the message, a delete with the two
+secrets unset still deletes the message, a local-disk photo file is
+removed, the report "Remove message" path also destroys the photo,
+a text delete touches no photo code, and public_id extraction for
+plain, folder, and transformed URLs). Checked in headless Chromium
+at phone width (390px) against the real local stack with a
+stand-in Cloudinary server: 21 checks, 0 failed — a Cloudinary
+photo sent and deleted by long-press is gone from the chat and the
+stand-in received the destroy for its public_id (with the API key
+and signature); a local-disk photo deleted the same way is gone
+from the chat and its file is gone from disk, with no extra
+destroy; a text message deleted the same way calls nothing
+photo-related; thumbnail, lightbox, swipe-to-reply, and 0px
+horizontal overflow at 390px still work. Production `ng build`
+passes (only the known 500 kB budget warning).

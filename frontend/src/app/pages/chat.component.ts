@@ -1494,7 +1494,10 @@ export class ChatComponent implements OnInit, OnDestroy {
   // ---------- Deleting a message (for everyone) ----------
   // The author can delete their own message; an admin or superuser can
   // delete any message. A regular member never sees Delete on someone
-  // else's message. The stored photo file is NOT removed (see README).
+  // else's message. Deleting a photo message also deletes the stored
+  // photo itself (Cloudinary destroy when configured, local file
+  // removed from disk); the message is always deleted even if the
+  // photo removal fails (see README, Fix 5).
   canDeleteMessage(msg: ChatMessage): boolean {
     if (!this.me) return false;
     return msg.senderId === this.me.id || this.me.role === 'admin' || this.me.role === 'superuser';
