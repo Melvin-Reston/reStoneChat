@@ -6,6 +6,9 @@ const { app, pool, resetDb, createUser, loginAs } = require('./helpers');
 let annaToken;
 let benToken;
 let outsiderToken;
+let adminToken;
+let benId;
+let outsiderId;
 let conversationId;
 
 test.before(async () => {
@@ -13,10 +16,13 @@ test.before(async () => {
   await createUser({ login: 'admin', fullName: 'Admin', password: 'Admin1234', role: 'admin' });
   const anna = await createUser({ login: 'anna', fullName: 'Anna', password: 'Anna1234' });
   const ben = await createUser({ login: 'ben', fullName: 'Ben', password: 'Ben12345' });
-  await createUser({ login: 'outsider', fullName: 'Outsider', password: 'Out12345' });
+  benId = ben.id;
+  const outsider = await createUser({ login: 'outsider', fullName: 'Outsider', password: 'Out12345' });
+  outsiderId = outsider.id;
   annaToken = await loginAs(request(app), 'anna', 'Anna1234');
   benToken = await loginAs(request(app), 'ben', 'Ben12345');
   outsiderToken = await loginAs(request(app), 'outsider', 'Out12345');
+  adminToken = await loginAs(request(app), 'admin', 'Admin1234');
   const created = await request(app)
     .post('/api/conversations/private')
     .set('Authorization', `Bearer ${annaToken}`)
@@ -155,4 +161,217 @@ test('photo upload requires membership to open', async () => {
     .get(sent.body.message.photoUrl)
     .set('Authorization', `Bearer ${benToken}`);
   assert.equal(allowed.status, 200);
+});
+
+test('a reply is stored and returned with its quote', async () => {
+  const original = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Original message' });
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Answering that', replyToId: original.body.message.id });
+  assert.equal(reply.status, 201);
+  assert.equal(reply.body.message.replyToId, original.body.message.id);
+  assert.equal(reply.body.message.replyTo.available, true);
+  assert.equal(reply.body.message.replyTo.senderName, 'Anna');
+  assert.equal(reply.body.message.replyTo.kind, 'text');
+  assert.equal(reply.body.message.replyTo.body, 'Original message');
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  const found = list.body.messages.find((m) => m.id === reply.body.message.id);
+  assert.equal(found.replyTo.body, 'Original message');
+});
+
+test('a reply to a photo message quotes it as a photo', async () => {
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const original = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Look at this', photoDataUrl: tinyPng });
+  assert.equal(original.status, 201);
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Nice photo', replyToId: original.body.message.id });
+  assert.equal(reply.status, 201);
+  assert.equal(reply.body.message.replyTo.kind, 'photo');
+  assert.equal(reply.body.message.replyTo.available, true);
+});
+
+test('a reply to a message in another conversation is refused', async () => {
+  const other = await request(app)
+    .post('/api/conversations/private')
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ memberId: outsiderId });
+  const otherConvId = other.body.conversation.id;
+  const original = await request(app)
+    .post(`/api/conversations/${otherConvId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Not for Ben' });
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Sneaky', replyToId: original.body.message.id });
+  assert.equal(reply.status, 400);
+});
+
+test('a reply to a nonexistent message is refused', async () => {
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Ghost', replyToId: 999999 });
+  assert.equal(reply.status, 400);
+});
+
+test('a reply survives the original being deleted (quote marked unavailable)', async () => {
+  const original = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Soon gone' });
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Still here', replyToId: original.body.message.id });
+  const removed = await request(app)
+    .delete(`/api/messages/${original.body.message.id}`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(removed.status, 200);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  const found = list.body.messages.find((m) => m.id === reply.body.message.id);
+  assert.ok(found);
+  // The reference stays so the reply can render "Message unavailable".
+  assert.equal(found.replyToId, original.body.message.id);
+  assert.equal(found.replyTo.available, false);
+});
+
+test('the author can delete their own text message', async () => {
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Delete me' });
+  const res = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(res.status, 200);
+  assert.equal(res.body.removed, true);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(list.body.messages.find((m) => m.id === sent.body.message.id), undefined);
+});
+
+test('the author can delete their own photo message, and the file stays on disk', async () => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const tinyPng =
+    'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Photo to delete', photoDataUrl: tinyPng });
+  assert.equal(sent.status, 201);
+  const fileName = sent.body.message.photoUrl.split('/').pop();
+  const res = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(res.status, 200);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(list.body.messages.find((m) => m.id === sent.body.message.id), undefined);
+  // The stored photo file is deliberately left on disk.
+  assert.ok(fs.existsSync(path.join(__dirname, '..', 'uploads', fileName)));
+});
+
+test('another regular member cannot delete someone else\'s message', async () => {
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Not yours' });
+  const res = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(res.status, 403);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.ok(list.body.messages.find((m) => m.id === sent.body.message.id));
+});
+
+test('an admin can delete any message', async () => {
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Admin will remove this' });
+  const res = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${adminToken}`);
+  assert.equal(res.status, 200);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(list.body.messages.find((m) => m.id === sent.body.message.id), undefined);
+});
+
+test('deleting a nonexistent or already-deleted message is 404', async () => {
+  const missing = await request(app)
+    .delete('/api/messages/999999')
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(missing.status, 404);
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Gone twice' });
+  const first = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(first.status, 200);
+  const second = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(second.status, 404);
+});
+
+test('a stranger to the conversation cannot delete its messages', async () => {
+  const sent = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Private chat' });
+  const res = await request(app)
+    .delete(`/api/messages/${sent.body.message.id}`)
+    .set('Authorization', `Bearer ${outsiderToken}`);
+  assert.equal(res.status, 404);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.ok(list.body.messages.find((m) => m.id === sent.body.message.id));
+});
+
+test('a reply to a deleted message renders its quote as unavailable', async () => {
+  const original = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${annaToken}`)
+    .send({ body: 'Quoted then deleted' });
+  const reply = await request(app)
+    .post(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'Replying', replyToId: original.body.message.id });
+  const removed = await request(app)
+    .delete(`/api/messages/${original.body.message.id}`)
+    .set('Authorization', `Bearer ${annaToken}`);
+  assert.equal(removed.status, 200);
+  const list = await request(app)
+    .get(`/api/conversations/${conversationId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(list.status, 200);
+  const found = list.body.messages.find((m) => m.id === reply.body.message.id);
+  assert.ok(found);
+  assert.equal(found.replyToId, original.body.message.id);
+  assert.equal(found.replyTo.available, false);
 });

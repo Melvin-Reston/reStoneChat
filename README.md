@@ -42,6 +42,83 @@ photo opens a full-size overlay (Esc or backdrop click closes it). If a
 photo cannot be loaded, the bubble shows "Photo could not be loaded."
 Upload authentication is unchanged and no token is put in a URL.
 
+### Photo thumbnails and tap to enlarge
+A sent photo shows as a small thumbnail inside its bubble: at most
+180px wide on desktop and 150px on phones, keeping its aspect ratio
+and never upscaling a smaller image. Tapping (or clicking) the
+thumbnail opens the enlarged photo, fitted entirely inside the
+viewport (at most 92vw by 92vh, never cropped), with a dark backdrop
+and a close ×; it closes on the ×, on a backdrop tap, and on Esc, and
+opens from the keyboard too (focus the thumbnail and press Enter or
+Space). The enlarged view reuses the already-loaded image. The
+composer attach preview stays a small 88px square, and the Photos
+view and info-drawer tiles are unchanged.
+
+### Photos are compressed before upload
+A photo is shrunk in the browser before it leaves the phone, so
+storage holds a small file instead of the full-size camera original —
+on both the Cloudinary path and the local-disk fallback. If the
+longest side is over 1600px it is downscaled to 1600px (aspect kept)
+and encoded as JPEG at quality 0.82 on a white background. A photo
+that is already small (at most 500 KB and longest side at most
+1600px) is sent untouched, and animated GIFs are sent untouched so
+the animation survives. Phone-camera rotation is honoured, so a
+rotated photo ends up upright. The composer preview shows the
+compressed version, which is exactly what will be sent. Photos sent
+before this fix stay at their original size; only new uploads are
+smaller. The backend is unchanged: it stores whatever it receives,
+and its size-limit check still applies to the upload.
+
+### Swipe to reply
+Swipe right on any message bubble — a touch swipe on a phone or a
+mouse drag on desktop — to reply to it. The swipe must travel at
+least 60px and be clearly more horizontal than vertical, so normal
+scrolling never triggers it, and the bubble follows the finger while
+swiping. A press-and-hold without horizontal movement still opens
+the reaction picker instead. When a swipe triggers, a quote bar
+appears above the composer ("Replying to <name>" plus the quoted
+text, or "Photo" for a photo message) with a × to cancel; sending
+while the bar is shown sends the message as a reply, and starting a
+reply to a different message replaces the draft. A reply shows a
+small quoted block at the top of its bubble (sender name + snippet,
+or "Photo"); tapping the quote jumps to the original message and
+briefly highlights it, or does nothing when the original is not
+loaded. If the original message was deleted, the quote reads
+"Message unavailable". (Migration 006: `reply_to_id` on messages;
+the reference is kept when the original is deleted so the quote can
+render as unavailable, and the send-time check enforces that the
+quoted message exists and belongs to the same conversation.)
+
+### Deleting your own message (for everyone)
+The author of a message can delete it for everyone, and an admin or
+superuser can delete any message. Long-press a message (or hold the
+mouse button on desktop, or use the 😊 button) to open the reaction
+picker, where Delete appears only when you are allowed to delete
+that message — your own messages for everyone, any message for an
+admin/superuser, never someone else's message for a regular member.
+Deleting asks first ("Delete this message?" or "Delete this photo?",
+it cannot be undone); confirming removes the message from the chat
+for everyone. Replies quoting a deleted message show "Message
+unavailable". The stored photo file is NOT removed: a local-disk
+photo stays on the server's disk, and a Cloudinary photo stays
+stored (deleting there needs a signed API secret the unsigned-preset
+setup deliberately does not have).
+
+### No sender names above messages
+No name is shown above any message bubble — not above your own
+messages, not in direct chats, not in group chats. The reply quote
+block is the one exception: it still names the quoted sender, since
+that is the reply context. To see who sent a message in a group
+chat, tap the avatar beside an incoming message: a small card shows
+that member's name and login. Own messages have no avatar. In a
+direct chat the avatar behaves as before. Tapping the read ticks
+(✓ / ✓✓) on your own message opens a "Seen by" popup listing who
+has seen it, using the readers the server reports — readers who
+opted out of read receipts are already excluded there, so they never
+appear. If nobody has seen it yet, the popup says so plainly. No
+per-reader time is shown: the server returns reader names only.
+Both popups close on an outside tap, on ×, and on Esc.
+
 ### Desktop top bar, admin ⋯ menus, new-group labels, supervision banner
 - On desktop (901px and wider) there is one full-width top bar: the
   brand on the left, the selected conversation in the middle, and Call,
@@ -580,3 +657,79 @@ of the height during a real 1-to-1 video call between two phones, and
 a photo loads, then shows tap-to-retry when its file is removed and
 fetches again when tapped. 22 checks, 0 failed. Production `ng build`
 passes (only the known 500 kB budget warning).
+
+## Fix 4 — photos move to permanent storage (Cloudinary) (2026-12-07)
+
+Apply over the overflow/video/photo folder. Backend + frontend, no new
+migration. Do not unzip the overflow/video/photo zip or anything older
+after this one. No migration to run.
+
+### Why
+- Photos used to be files on the API server's disk, and the free
+  Render server wipes its disk on every redeploy or restart, so old
+  photos disappeared while their messages stayed. From this fix on,
+  new photos are stored on Cloudinary's free plan and loaded from
+  its CDN, so redeploys cannot wipe them. Photos sent before this
+  fix whose files were already wiped are gone for good — this
+  cannot bring them back.
+- Cloudinary Free gives 25 credits a month, shared across storage,
+  viewing and uploads: 1 credit = 1 GB stored, or 1 GB viewed, or
+  1,000 uploads. So it is not a flat 25 GB of storage — for example
+  5 GB of photos stored (5 credits) plus 10 GB viewed in a month
+  (10 credits) plus 1,000 photos uploaded (1 credit) is 16 of the
+  25. At 2–5 MB per phone photo, a few thousand photos fit easily.
+  One limit to know: a single image over 10 MB is refused on the
+  free plan, so a very large photo will fail to send even though
+  the app itself allows up to 25 MB. Going over the credits does
+  not charge anything (no card is on file); Cloudinary warns and
+  asks to upgrade.
+
+### Set up Cloudinary first (5 minutes, free, no card)
+1. Go to https://cloudinary.com and create a free account, then open
+   the Dashboard and copy the **Cloud name**.
+2. Dashboard → Settings (gear, bottom left) → Upload → Upload
+   presets → Add upload preset. Set **Signing mode: Unsigned** and
+   save. Copy the **Preset name** (something like `abc123def`).
+   No API key or API secret is needed anywhere: the upload uses
+   the unsigned preset, so there are no secrets to handle.
+3. In `backend/.env` (your own file, never shared) add:
+   CLOUDINARY_CLOUD_NAME=<your Cloud name>
+   CLOUDINARY_UPLOAD_PRESET=<your preset name>
+4. On Render, open the API service → Environment and add the same
+   two variables, then redeploy. Until both are set, photos keep
+   using the server's disk exactly as before (the fallback), so
+   nothing breaks if you apply the zip before setting them.
+5. Send a test photo in any chat. It should load, and it should
+   still load after the next redeploy.
+
+### What changed
+- `savePhoto` uploads the photo to Cloudinary when both values are
+  set and stores the Cloudinary URL in the message; otherwise it
+  writes to disk as before. A failed upload returns 502 and the
+  message is not saved without its photo. Old photos with local
+  `/api/uploads/...` paths keep working through the existing
+  authenticated photo loading.
+- The chat loads full `https://` photo URLs straight from the CDN
+  instead of fetching them as authenticated blobs, and a failed
+  CDN image shows the same "Tap to retry." as before.
+
+### Notes
+- A photo's Cloudinary URL is a long random address, so it cannot
+  be guessed, but anyone who has the address can open the picture
+  — there is no per-member check on the CDN link itself, only on
+  who can see the chat that holds it.
+- Deleting a message or the retention purge removes the message
+  row but leaves its Cloudinary file in place (deleting from
+  Cloudinary needs the API secret, which this build deliberately
+  does not use). At 25 GB free, that is years of family photos.
+- `CLOUDINARY_API_BASE` is only for tests; leave it unset.
+
+Checked with the full backend suite: 101 tests pass, including 2 new
+ones (upload goes to Cloudinary and stores its URL; a refused upload
+saves no message). Checked in headless Chromium at phone width
+(390px) against the real local stack with a stand-in Cloudinary
+server: without the two values a photo saves to disk and renders as
+before; with them a photo uploads with the preset name, nothing is
+written to disk, and the photo renders straight from the CDN.
+14 checks, 0 failed. Production `ng build` passes (only the known
+500 kB budget warning).

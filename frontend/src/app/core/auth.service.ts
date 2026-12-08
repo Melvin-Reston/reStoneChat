@@ -49,7 +49,13 @@ export class AuthService {
     if (!this.token) return;
     this.http.get<{ user: Member }>(`${environment.apiUrl}/auth/me`).subscribe({
       next: (res) => this.userSubject.next(res.user),
-      error: () => this.signOut(),
+      error: (err) => {
+        // Only a rejected token signs out. A sleeping free-tier API or a
+        // network blip (status 0) must not: the stored user keeps working
+        // once the API answers, and signing out here would throw the user
+        // to the login screen for a transient failure.
+        if (err?.status === 401 || err?.status === 403) this.signOut();
+      },
     });
   }
 

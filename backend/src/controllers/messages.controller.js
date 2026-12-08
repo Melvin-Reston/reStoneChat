@@ -3,7 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const db = require('../db');
 const { config } = require('../config');
-const { badRequest, notFound, forbidden } = require('../utils/httpError');
+const { badRequest, notFound, forbidden, HttpError } = require('../utils/httpError');
 const { requireMembership } = require('./conversations.controller');
 const { getAppSettings } = require('../utils/settings');
 
@@ -27,13 +27,41 @@ async function savePhoto(photoDataUrl) {
   if (buffer.length === 0 || buffer.length > maxBytes) {
     throw badRequest(`Photos must be ${settings.maxUploadMb || 25} MB or smaller.`);
   }
+  if (config.cloudinary.cloudName && config.cloudinary.uploadPreset) {
+    return uploadToCloudinary(photoDataUrl);
+  }
   await fs.promises.mkdir(config.uploadsDir, { recursive: true });
   const name = `${crypto.randomUUID()}.${PHOTO_TYPES[match[1]]}`;
   await fs.promises.writeFile(path.join(config.uploadsDir, name), buffer);
   return `/api/uploads/${name}`;
 }
 
-function shapeMessage(row, reactions, seenBy) {
+// Upload to Cloudinary with an unsigned upload preset (no API key or
+// secret anywhere). Returns the Cloudinary secure URL, which the message
+// stores as its photo URL. Throws a 502 when Cloudinary cannot be
+// reached or refuses the upload, so the message is not saved without
+// its photo.
+async function uploadToCloudinary(photoDataUrl) {
+  const form = new FormData();
+  form.append('file', photoDataUrl);
+  form.append('upload_preset', config.cloudinary.uploadPreset);
+  const url = `${config.cloudinary.apiBase}/v1_1/${config.cloudinary.cloudName}/image/upload`;
+  let res;
+  try {
+    res = await fetch(url, { method: 'POST', body: form });
+  } catch {
+    throw new HttpError(502, 'That photo could not be uploaded. Check the connection and try again.');
+  }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.secure_url) {
+    const detail = data && data.error && data.error.message ? `: ${data.error.message}` : '';
+    throw new HttpError(502, `That photo could not be uploaded${detail}. Try again.`);
+  }
+  return data.secure_url;
+}
+
+function shapeMessage(row, reactions, seenBy, quotes) {
+  const quote = row.reply_to_id ? (quotes || {})[row.reply_to_id] : null;
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -42,6 +70,21 @@ function shapeMessage(row, reactions, seenBy) {
     body: row.body,
     photoUrl: row.photo_url,
     kind: row.kind,
+    replyToId: row.reply_to_id || null,
+    // The quoted message, looked up by id. When the original is gone
+    // (deleted, or older than the loaded window) the reference stays and
+    // is marked unavailable instead of failing the whole list.
+    replyTo: row.reply_to_id
+      ? quote
+        ? {
+            id: quote.id,
+            senderName: quote.sender_name,
+            kind: quote.kind,
+            body: quote.body,
+            available: true,
+          }
+        : { id: row.reply_to_id, senderName: null, kind: null, body: null, available: false }
+      : null,
     reactions,
     seenBy,
     createdAt: row.created_at,
@@ -57,6 +100,15 @@ async function loadMessages(conversationId) {
   const ids = result.rows.map((r) => r.id);
   let reactionsById = {};
   let seenById = {};
+  let quotes = {};
+  const replyIds = [...new Set(result.rows.map((r) => r.reply_to_id).filter((id) => id))];
+  if (replyIds.length) {
+    const quoted = await db.query(
+      `SELECT id, sender_name, kind, body FROM messages WHERE id = ANY($1::int[])`,
+      [replyIds]
+    );
+    for (const row of quoted.rows) quotes[row.id] = row;
+  }
   if (ids.length) {
     const reactions = await db.query(
       `SELECT message_id, emoji, user_id FROM message_reactions WHERE message_id = ANY($1::int[])`,
@@ -90,7 +142,8 @@ async function loadMessages(conversationId) {
     return shapeMessage(
       row,
       Object.values(grouped),
-      seenById[row.id] || []
+      seenById[row.id] || [],
+      quotes
     );
   });
 }
@@ -130,13 +183,30 @@ async function sendMessage(req, res) {
   }
   const body = String(req.body.body || '').trim();
   let photoUrl = null;
+  // An optional reply reference: the quoted message must exist and belong
+  // to this conversation. Anything else is refused plainly (400) without
+  // leaking whether the message exists elsewhere.
+  let replyToId = null;
+  if (req.body.replyToId !== undefined && req.body.replyToId !== null) {
+    replyToId = Number(req.body.replyToId);
+    if (!Number.isInteger(replyToId) || replyToId <= 0) {
+      throw badRequest('That message was not found.');
+    }
+    const original = await db.query('SELECT conversation_id FROM messages WHERE id = $1', [
+      replyToId,
+    ]);
+    if (!original.rows[0]) throw badRequest('That message was not found.');
+    if (original.rows[0].conversation_id !== id) {
+      throw badRequest('That message is not in this conversation.');
+    }
+  }
   if (req.body.photoDataUrl) photoUrl = await savePhoto(req.body.photoDataUrl);
   if (!body && !photoUrl) throw badRequest('Write a message or add a photo.');
   const kind = photoUrl ? 'photo' : 'text';
   const result = await db.query(
-    `INSERT INTO messages (conversation_id, sender_id, sender_name, body, photo_url, kind)
-     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
-    [id, req.user.id, req.user.full_name, body || null, photoUrl, kind]
+    `INSERT INTO messages (conversation_id, sender_id, sender_name, body, photo_url, kind, reply_to_id)
+     VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
+    [id, req.user.id, req.user.full_name, body || null, photoUrl, kind, replyToId]
   );
   await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [id]);
   const [message] = await loadMessages(id).then((all) =>
@@ -202,12 +272,28 @@ async function serveUpload(req, res) {
   res.sendFile(file);
 }
 
-// DELETE /api/messages/:id — admin only. Hard-deletes the message row;
-// its reactions and reads cascade. Any photo file is left on disk, as today.
+// DELETE /api/messages/:id — the message author, or an admin/superuser,
+// can delete a message for everyone. Hard delete: reactions and reads
+// cascade, and any reply quoting it renders as unavailable. A regular
+// member deleting someone else's message gets 403; a stranger to the
+// conversation gets 404 without leaking. The stored photo file is NOT
+// removed (local-disk files stay on disk, Cloudinary images stay stored).
 async function deleteMessage(req, res) {
   const id = Number(req.params.id);
-  const found = await db.query('SELECT id FROM messages WHERE id = $1', [id]);
+  const found = await db.query(
+    'SELECT id, conversation_id, sender_id FROM messages WHERE id = $1',
+    [id]
+  );
   if (!found.rows[0]) throw notFound('That message was not found.');
+  const isPrivileged = req.user.role === 'admin' || req.user.role === 'superuser';
+  if (!isPrivileged) {
+    // A regular member must belong to the conversation (a stranger gets
+    // 404 without leaking) and must be the message author.
+    await requireMembership(found.rows[0].conversation_id, req.user.id);
+    if (found.rows[0].sender_id !== req.user.id) {
+      throw forbidden('You can only delete your own messages.');
+    }
+  }
   await db.query('DELETE FROM messages WHERE id = $1', [id]);
   res.json({ removed: true });
 }

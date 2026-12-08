@@ -54,10 +54,10 @@ export class ChatService {
     return this.http.get<{ messages: ChatMessage[] }>(`${this.base}/conversations/${id}/messages`);
   }
 
-  sendMessage(id: number, body: string, photoDataUrl: string | null) {
+  sendMessage(id: number, body: string, photoDataUrl: string | null, replyToId?: number | null) {
     return this.http.post<{ message: ChatMessage }>(
       `${this.base}/conversations/${id}/messages`,
-      { body, photoDataUrl }
+      { body, photoDataUrl, replyToId: replyToId ?? null }
     );
   }
 
@@ -343,13 +343,19 @@ export class ChatService {
   // Photos are fetched as authenticated blobs (a plain <img> request sends no
   // Authorization header, so the bare /api/uploads URL 401s). Object URLs
   // are cached per photo URL and revoked when the component is destroyed.
+  // Photos stored on Cloudinary already carry a full https URL, so those
+  // are fetched straight from the CDN with no auth header.
   fetchPhoto(photoUrl: string) {
+    if (photoUrl.startsWith('http://') || photoUrl.startsWith('https://')) {
+      return this.http.get(photoUrl, { responseType: 'blob' });
+    }
     const origin = this.base.replace(/\/api$/, '');
     return this.http.get(`${origin}${photoUrl}`, { responseType: 'blob' });
   }
 
   photoSrc(photoUrl: string | null): string {
     if (!photoUrl) return '';
+    if (photoUrl.startsWith('http://') || photoUrl.startsWith('https://')) return photoUrl;
     const origin = this.base.replace(/\/api$/, '');
     return `${origin}${photoUrl}`;
   }

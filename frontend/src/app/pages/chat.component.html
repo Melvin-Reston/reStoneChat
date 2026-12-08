@@ -134,20 +134,22 @@
           <div class="date-divider" *ngIf="i === 0 || dayKey(msg.createdAt) !== dayKey(messages[i - 1].createdAt)">
             <span>{{ dayLabel(msg.createdAt) }}</span>
           </div>
-          <div class="msg-row" [class.mine]="msg.senderId === me?.id" [class.grouped]="isGrouped(i)">
-            <span class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i)" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)">{{ initials(msg.senderName) }}</span>
+          <div class="msg-row" [attr.id]="'msg-' + msg.id" [class.mine]="msg.senderId === me?.id" [class.grouped]="isGrouped(i)" [class.flash]="flashMsgId === msg.id">
+            <button type="button" class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i) && selected?.kind === 'group'" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)" (click)="openSenderCard(msg)" [attr.aria-label]="'About ' + msg.senderName">{{ initials(msg.senderName) }}</button>
+            <span class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i) && selected?.kind !== 'group'" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)">{{ initials(msg.senderName) }}</span>
             <span class="avatar msg-avatar spacer" *ngIf="msg.senderId !== me?.id && isGrouped(i)"></span>
             <div class="bubble-wrap">
               <div class="bubble" [class.emoji-only]="msg.kind === 'text' && isEmojiOnly(msg.body)" [class.bubble-photo]="msg.kind === 'photo'"
-                (pointerdown)="onMsgPressStart(msg, $event)" (pointermove)="onMsgPressMove($event)"
-                (pointerup)="onMsgPressEnd()" (pointerleave)="onMsgPressEnd()" (pointercancel)="onMsgPressEnd()">
+                (pointerdown)="onMsgPressStart(msg, $event)">
                 <div class="bubble-head" *ngIf="!(msg.kind === 'text' && isEmojiOnly(msg.body))">
-                  <span class="bubble-name" *ngIf="msg.senderId === me?.id">You</span>
-                  <span class="bubble-name" *ngIf="msg.senderId !== me?.id">{{ msg.senderName }}</span>
-                  <span class="bubble-time">{{ timeLabel(msg.createdAt) }} <span class="ticks" *ngIf="msg.senderId === me?.id">{{ seenTicks(msg) }}</span></span>
+                  <span class="bubble-time">{{ timeLabel(msg.createdAt) }} <button type="button" class="ticks ticks-btn" *ngIf="msg.senderId === me?.id" (click)="openSeenBy(msg)" aria-label="Who has seen this message">{{ seenTicks(msg) }}</button></span>
                 </div>
+                <button type="button" class="reply-quote" *ngIf="msg.replyTo" (click)="scrollToOriginal(msg.replyTo.id)" [attr.aria-label]="'Go to quoted message'">
+                  <span class="reply-quote-name">{{ msg.replyTo.available && msg.replyTo.senderName ? msg.replyTo.senderName : 'Original message' }}</span>
+                  <span class="reply-quote-text">{{ msg.replyTo.available ? (msg.replyTo.kind === 'photo' ? 'Photo' : (msg.replyTo.body || '')) : 'Message unavailable' }}</span>
+                </button>
                 <ng-container *ngIf="msg.kind === 'photo' && msg.photoUrl">
-                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" (click)="onPhotoClick(msg.photoUrl)" />
+                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" draggable="false" tabindex="0" role="button" aria-label="View full photo" (click)="onPhotoClick(msg.photoUrl)" (keydown)="onPhotoKeydown(msg.photoUrl, $event)" (error)="markPhotoFailed(msg.photoUrl)" />
                   <button type="button" class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)" (click)="retryPhoto(msg.photoUrl); $event.stopPropagation()">Photo could not be loaded. Tap to retry.</button>
                 </ng-container>
                 <span *ngIf="msg.body" [class.photo-caption]="msg.kind === 'photo'">{{ msg.body }}</span>
@@ -159,6 +161,7 @@
             <button class="react-add" (click)="reactMenuFor = reactMenuFor === msg.id ? null : msg.id; reportMenuFor = null" aria-label="Add reaction">😊</button>
             <div class="react-menu" *ngIf="reactMenuFor === msg.id">
               <button *ngFor="let e of reactEmojis" (click)="toggleReaction(msg, e)">{{ e }}</button>
+              <button type="button" class="react-menu-delete" *ngIf="canDeleteMessage(msg)" (click)="askDeleteMessage(msg)">Delete</button>
             </div>
             <button class="msg-menu-btn" (click)="reportMenuFor = reportMenuFor === msg.id ? null : msg.id; reactMenuFor = null" aria-label="Message actions">⋯</button>
             <div class="msg-menu" *ngIf="reportMenuFor === msg.id">
@@ -169,6 +172,13 @@
       </div>
 
       <div class="composer-zone">
+        <div class="reply-bar" *ngIf="replyTo">
+          <div class="reply-bar-text">
+            <span class="reply-bar-label">Replying to {{ replyToName() }}</span>
+            <span class="reply-bar-quote">{{ replyQuoteText(replyTo) }}</span>
+          </div>
+          <button type="button" class="reply-bar-cancel" (click)="cancelReply()" aria-label="Cancel reply">×</button>
+        </div>
         <div class="photo-preview" *ngIf="photoDataUrl">
           <img [src]="photoDataUrl" alt="Photo to send" />
           <button class="photo-preview-remove" (click)="clearPhoto()" aria-label="Remove photo">×</button>
@@ -239,7 +249,7 @@
       <div class="panel-card">
         <p class="empty" *ngIf="allPhotos.length === 0" style="padding: 20px 0;">No photos shared yet.</p>
         <div class="photo-grid" *ngIf="allPhotos.length > 0">
-          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
+          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
         </div>
       </div>
     </div>
@@ -759,7 +769,7 @@
     <h3>Shared photos</h3>
     <p *ngIf="photos.length === 0" style="font-size:13px;color:var(--muted);">No photos shared in this chat yet.</p>
     <div class="photo-grid" *ngIf="photos.length > 0">
-      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
+      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
     </div>
     <h3>More</h3>
     <button class="more-row" (click)="loadPhotos()"><span>Photos shared</span><span>{{ photos.length }}</span></button>
@@ -1053,8 +1063,28 @@
   <!-- Photo enlarge overlay -->
   <div class="photo-overlay" *ngIf="enlargedPhotoUrl" (click)="closePhotoOverlay()" role="dialog" aria-label="Enlarged photo">
     <button class="photo-overlay-close" (click)="closePhotoOverlay()" aria-label="Close photo">×</button>
-    <img *ngIf="photoObjectUrl(enlargedPhotoUrl) as src" [src]="src" alt="Shared photo, enlarged" (click)="$event.stopPropagation()" />
+    <img *ngIf="photoObjectUrl(enlargedPhotoUrl) as src" [src]="src" alt="Shared photo, enlarged" (click)="$event.stopPropagation()" (error)="markPhotoFailed(enlargedPhotoUrl)" />
     <p class="photo-failed" *ngIf="photoFailedFor(enlargedPhotoUrl)" (click)="retryPhoto(enlargedPhotoUrl)">Photo could not be loaded. Tap to retry.</p>
+  </div>
+
+  <!-- Sender card: who sent this message (group chats, tap the avatar) -->
+  <div class="mini-backdrop" *ngIf="senderCard" (click)="closeSenderCard()"></div>
+  <div class="mini-card" *ngIf="senderCard" role="dialog" aria-label="About this member">
+    <button class="mini-card-close" (click)="closeSenderCard()" aria-label="Close">×</button>
+    <span class="avatar" [style.background]="gradientForMember(senderCard.id)" [style.color]="textColorForMember(senderCard.id)" style="width:48px;height:48px;font-size:16px;">{{ initials(senderCard.name) }}</span>
+    <strong class="mini-card-name">{{ senderCard.name }}</strong>
+    <span class="mini-card-sub" *ngIf="senderCard.login">{{ senderCard.login }}</span>
+  </div>
+
+  <!-- Seen by: who has seen this message (own messages, tap the ticks) -->
+  <div class="mini-backdrop" *ngIf="seenByMsg" (click)="closeSeenBy()"></div>
+  <div class="mini-card" *ngIf="seenByMsg" role="dialog" aria-label="Seen by">
+    <button class="mini-card-close" (click)="closeSeenBy()" aria-label="Close">×</button>
+    <strong class="mini-card-name">Seen by</strong>
+    <p class="mini-card-empty" *ngIf="seenByNames(seenByMsg).length === 0">No one has seen this yet.</p>
+    <ul class="mini-card-list" *ngIf="seenByNames(seenByMsg).length > 0">
+      <li *ngFor="let n of seenByNames(seenByMsg)">{{ n }}</li>
+    </ul>
   </div>
 
   <div class="toast" *ngIf="toast">{{ toast }}</div>

@@ -60,6 +60,8 @@ export class ChatComponent implements OnInit, OnDestroy {
   composerText = '';
   photoDataUrl: string | null = null;
   photoName = '';
+  // The message the composer is replying to (set by swiping a bubble).
+  replyTo: ChatMessage | null = null;
   emojiPickerOpen = false;
   reactMenuFor: number | null = null;
   sending = false;
@@ -249,16 +251,23 @@ export class ChatComponent implements OnInit, OnDestroy {
   ngOnInit() {
     this.loadDevicePrefs();
     this.me = this.auth.currentUser;
-    if (this.me) this.syncPrefsFromMe(this.me);
-    if (!this.me) {
-      this.auth.loadMe();
-      this.auth.user$.subscribe((u) => {
-        this.me = u;
-        if (u) this.syncPrefsFromMe(u);
-      });
-    } else {
+    if (this.me) {
+      this.syncPrefsFromMe(this.me);
       this.settingsName = this.me.fullName;
     }
+    // Always refresh who I am from the server: a role or name change made
+    // elsewhere (Admin console, another session) only took effect on the
+    // next sign-in, because the stored login user kept the old values —
+    // so a freshly promoted admin saw no Delete option until re-login.
+    // The subscription keeps this.me fresh whenever the answer arrives.
+    this.auth.loadMe();
+    this.auth.user$.subscribe((u) => {
+      this.me = u;
+      if (u) {
+        this.syncPrefsFromMe(u);
+        this.settingsName = u.fullName;
+      }
+    });
     this.refreshAll(false);
     this.loadMemberSettings();
     this.listTimer = setInterval(() => this.refreshAll(true), 5000);
@@ -278,6 +287,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (this.messagesTimer) clearInterval(this.messagesTimer);
     if (this.incomingTimer) clearInterval(this.incomingTimer);
     this.clearPressTimer();
+    this.onMsgPressEnd();
     this.stopAdminPolling();
     this.stopCallTimer();
     this.stopGroupCallTimer();
@@ -945,6 +955,11 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   photoObjectUrl(url: string | null): string {
     if (!url) return '';
+    // Photos stored on Cloudinary carry a full https URL: the browser
+    // loads them straight from the CDN, no auth fetch needed.
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      return this.photoFetchFailed.has(url) ? '' : url;
+    }
     const cached = this.photoObjectUrls.get(url);
     if (cached) return cached;
     if (this.photoFetchFailed.has(url)) return '';
@@ -983,6 +998,15 @@ export class ChatComponent implements OnInit, OnDestroy {
     return !!url && this.photoFetchFailed.has(url);
   }
 
+  // A <img> that loads straight from the CDN has no fetch promise to
+  // fail, so its error event marks it failed the same way, and tapping
+  // it retries.
+  markPhotoFailed(url: string | null): void {
+    if (!url || this.photoFetchFailed.has(url)) return;
+    this.photoFetchFailed.add(url);
+    this.refreshView();
+  }
+
   retryPhoto(url: string | null): void {
     if (!url) return;
     const timer = this.photoRetryTimers.get(url);
@@ -1014,6 +1038,13 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.openPhotoOverlay(url);
   }
 
+  // Keyboard equivalent of tapping a thumbnail: Enter or Space enlarges it.
+  onPhotoKeydown(url: string | null, event: KeyboardEvent): void {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    this.onPhotoClick(url);
+  }
+
   closePhotoOverlay(): void {
     this.enlargedPhotoUrl = null;
     this.refreshView();
@@ -1028,6 +1059,8 @@ export class ChatComponent implements OnInit, OnDestroy {
   onDocumentKeydown(event: KeyboardEvent): void {
     if (event.key !== 'Escape') return;
     if (this.enlargedPhotoUrl) this.closePhotoOverlay();
+    if (this.senderCard) this.closeSenderCard();
+    if (this.seenByMsg) this.closeSeenBy();
     this.closeRowMenus();
     if (this.avatarMenuOpen || this.callMenuOpen) {
       this.closeMenus();
@@ -1126,16 +1159,101 @@ export class ChatComponent implements OnInit, OnDestroy {
       input.value = '';
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      this.photoDataUrl = String(reader.result);
-      this.photoName = file.name;
-      // The FileReader callback is async; without an explicit refresh the
-      // composer preview would only appear when a later poll runs.
-      this.refreshView();
-    };
-    reader.readAsDataURL(file);
     input.value = '';
+    // Animated GIFs are sent untouched so the animation survives.
+    if (file.type === 'image/gif') {
+      this.readFileAsDataUrl(file);
+      return;
+    }
+    // Large photos are compressed in the browser before upload (see
+    // compressPhoto); the composer preview shows the compressed version,
+    // which is exactly what will be sent.
+    this.compressPhoto(file)
+      .then((dataUrl) => {
+        this.photoDataUrl = dataUrl;
+        this.photoName = file.name;
+        this.refreshView();
+      })
+      .catch(() => {
+        // If compression fails for any reason, fall back to the original.
+        this.readFileAsDataUrl(file);
+      });
+  }
+
+  private readFileAsDataUrl(file: File): void {
+    this.readFileAsDataUrlPromise(file)
+      .then((dataUrl) => {
+        this.photoDataUrl = dataUrl;
+        this.photoName = file.name;
+        // The FileReader callback is async; without an explicit refresh the
+        // composer preview would only appear when a later poll runs.
+        this.refreshView();
+      })
+      .catch(() => this.showToast('That photo could not be read.'));
+  }
+
+  private readFileAsDataUrlPromise(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error('Could not read that photo.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  // Shrink a photo before it leaves the phone, so storage (Cloudinary and
+  // the local-disk fallback alike) holds a small file instead of the
+  // full-size camera original. Rules: a photo that is already small
+  // (at most 500 KB and longest side at most 1600px) is sent untouched;
+  // otherwise, if the longest side is over 1600px it is downscaled to
+  // 1600px (aspect kept), and it is encoded as JPEG at quality 0.82 on a
+  // white background (flattening any alpha). Phone-camera rotation is
+  // honoured via createImageBitmap with imageOrientation 'from-image',
+  // with a plain Image fallback, so a rotated photo ends up upright.
+  private async compressPhoto(file: File): Promise<string> {
+    const bitmap = await this.loadPhotoBitmap(file);
+    try {
+      const longest = Math.max(bitmap.width, bitmap.height);
+      if (file.size <= 500 * 1024 && longest <= 1600) {
+        return await this.readFileAsDataUrlPromise(file);
+      }
+      const scale = longest > 1600 ? 1600 / longest : 1;
+      const width = Math.max(1, Math.round(bitmap.width * scale));
+      const height = Math.max(1, Math.round(bitmap.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('No canvas available.');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(bitmap, 0, 0, width, height);
+      return canvas.toDataURL('image/jpeg', 0.82);
+    } finally {
+      bitmap.close();
+    }
+  }
+
+  private async loadPhotoBitmap(file: File): Promise<ImageBitmap> {
+    if (typeof createImageBitmap === 'function') {
+      try {
+        return await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch {
+        // Fall through to the plain Image fallback below.
+      }
+    }
+    const url = URL.createObjectURL(file);
+    try {
+      const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+        const image = new Image();
+        image.onload = () => resolve(image);
+        image.onerror = () => reject(new Error('Could not read that photo.'));
+        image.src = url;
+      });
+      return await createImageBitmap(img);
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 
   clearPhoto() {
@@ -1159,9 +1277,10 @@ export class ChatComponent implements OnInit, OnDestroy {
     const body = this.composerText.trim();
     if (!body && !this.photoDataUrl) return;
     this.sending = true;
-    this.chat.sendMessage(this.selected.id, body, this.photoDataUrl).subscribe({
+    this.chat.sendMessage(this.selected.id, body, this.photoDataUrl, this.replyTo?.id ?? null).subscribe({
       next: () => {
         this.composerText = '';
+        this.replyTo = null;
         this.clearPhoto();
         this.emojiPickerOpen = false;
         this.sending = false;
@@ -1177,20 +1296,42 @@ export class ChatComponent implements OnInit, OnDestroy {
     });
   }
 
-  // ---------- Long-press a message to react ----------
+  // ---------- Long-press a message to react / swipe right to reply ----------
   // The per-message 😊 button is hidden on phones, so on a phone the way
   // to react is to press and hold the message bubble for half a second.
   // Moving the finger (scrolling) or lifting it sooner cancels the press.
+  // A mostly-horizontal swipe to the right (past 60px, clearly beating any
+  // vertical movement) instead starts a reply to that message. The bubble
+  // follows the finger while swiping; a swipe never opens reactions, and a
+  // press-and-hold without horizontal movement never starts a reply.
   private pressTimer: number | null = null;
   private pressStartX = 0;
   private pressStartY = 0;
+  private pressMsg: ChatMessage | null = null;
+  private pressEl: HTMLElement | null = null;
+  private swipeTriggered = false;
   private longPressFiredAt = 0;
   private suppressPhotoClickUntil = 0;
+  // The gesture is tracked on window, not on the bubble: a swipe travels
+  // past a short bubble's edge, and the bubble's own pointerleave would
+  // end it before the 60px threshold. Window listeners also keep the
+  // gesture alive when the pointer is released outside the bubble.
+  // setPointerCapture was tried and reverted: it retargets the click to
+  // the bubble, so in-bubble buttons (photo, read ticks, reply quote)
+  // never received their click.
+  private onWindowPressMoveBound = (event: PointerEvent): void => this.onMsgPressMove(event);
+  private onWindowPressEndBound = (): void => this.onMsgPressEnd();
 
   onMsgPressStart(msg: ChatMessage, event: PointerEvent): void {
     if (event.pointerType === 'mouse' && event.button !== 0) return;
     this.pressStartX = event.clientX;
     this.pressStartY = event.clientY;
+    this.pressMsg = msg;
+    this.pressEl = event.currentTarget as HTMLElement | null;
+    this.swipeTriggered = false;
+    window.addEventListener('pointermove', this.onWindowPressMoveBound);
+    window.addEventListener('pointerup', this.onWindowPressEndBound);
+    window.addEventListener('pointercancel', this.onWindowPressEndBound);
     this.clearPressTimer();
     this.pressTimer = window.setTimeout(() => {
       this.pressTimer = null;
@@ -1203,17 +1344,40 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   onMsgPressMove(event: PointerEvent): void {
-    if (this.pressTimer === null) return;
-    if (
-      Math.abs(event.clientX - this.pressStartX) > 10 ||
-      Math.abs(event.clientY - this.pressStartY) > 10
-    ) {
+    if (!this.pressMsg) return;
+    const dx = event.clientX - this.pressStartX;
+    const dy = event.clientY - this.pressStartY;
+    if (this.pressTimer !== null && (Math.abs(dx) > 10 || Math.abs(dy) > 10)) {
       this.clearPressTimer();
+    }
+    if (dx > 0 && dx > Math.abs(dy)) {
+      // Rightward, mostly-horizontal swipe: the bubble follows the finger.
+      if (this.pressEl) this.pressEl.style.transform = `translateX(${Math.min(dx, 56)}px)`;
+      if (dx >= 60 && !this.swipeTriggered) {
+        this.swipeTriggered = true;
+        this.clearPressTimer();
+        // A swipe ending on a photo must not also open the enlarge overlay.
+        this.suppressPhotoClickUntil = Date.now() + 700;
+        this.startReply(this.pressMsg);
+        this.clearSwipeVisual();
+      }
+    } else {
+      this.clearSwipeVisual();
     }
   }
 
   onMsgPressEnd(): void {
+    window.removeEventListener('pointermove', this.onWindowPressMoveBound);
+    window.removeEventListener('pointerup', this.onWindowPressEndBound);
+    window.removeEventListener('pointercancel', this.onWindowPressEndBound);
     this.clearPressTimer();
+    this.clearSwipeVisual();
+    this.pressMsg = null;
+    this.pressEl = null;
+  }
+
+  private clearSwipeVisual(): void {
+    if (this.pressEl) this.pressEl.style.transform = '';
   }
 
   private clearPressTimer(): void {
@@ -1221,6 +1385,98 @@ export class ChatComponent implements OnInit, OnDestroy {
       clearTimeout(this.pressTimer);
       this.pressTimer = null;
     }
+  }
+
+  // ---------- Replying to a message ----------
+  startReply(msg: ChatMessage): void {
+    this.replyTo = msg;
+    this.refreshView();
+  }
+
+  cancelReply(): void {
+    this.replyTo = null;
+    this.refreshView();
+  }
+
+  replyToName(): string {
+    if (!this.replyTo) return '';
+    return this.replyTo.senderId === this.me?.id ? 'You' : this.replyTo.senderName;
+  }
+
+  replyQuoteText(msg: ChatMessage): string {
+    if (msg.kind === 'photo') return 'Photo';
+    return msg.body || '';
+  }
+
+  // Tapping a reply's quote jumps to the original message when it is
+  // loaded on screen; when it is not, nothing happens (no error).
+  scrollToOriginal(id: number): void {
+    const el = document.getElementById(`msg-${id}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    // The highlight is a bound class, not a classList tweak on the node:
+    // the 5-second poll replaces the message nodes, which would wipe a
+    // classList highlight at once. The binding re-applies after a
+    // re-render, so the highlight survives until its timer ends.
+    this.flashMsgId = id;
+    this.refreshView();
+    window.setTimeout(() => {
+      if (this.flashMsgId === id) {
+        this.flashMsgId = null;
+        this.refreshView();
+      }
+    }, 1300);
+  }
+
+  // Id of the message briefly highlighted after tapping a reply quote.
+  flashMsgId: number | null = null;
+
+  // ---------- Sender card (who sent this message, group chats) ----------
+  // The avatar beside an incoming group message opens this card. The name
+  // comes from the member list when known, falling back to the name on the
+  // message; the login is shown only when the member record has it.
+  senderCard: { id: number; name: string; login: string | null } | null = null;
+
+  openSenderCard(msg: ChatMessage): void {
+    const member = this.members.find((m) => m.id === msg.senderId);
+    this.senderCard = {
+      id: msg.senderId,
+      name: member?.fullName || msg.senderName,
+      login: member?.login || null,
+    };
+    this.refreshView();
+  }
+
+  closeSenderCard(): void {
+    this.senderCard = null;
+    this.refreshView();
+  }
+
+  // ---------- Seen by (who saw my message) ----------
+  // The read ticks on an own message open this popup. It lists only who
+  // the server reports in seenBy — readers who opted out of read receipts
+  // are already excluded there. No per-reader time is shown: the server
+  // returns reader ids only, not when each read it.
+  seenByMsg: ChatMessage | null = null;
+
+  openSeenBy(msg: ChatMessage): void {
+    if (this.longPressFiredAt && Date.now() - this.longPressFiredAt < 1000) return;
+    this.seenByMsg = msg;
+    this.refreshView();
+  }
+
+  closeSeenBy(): void {
+    this.seenByMsg = null;
+    this.refreshView();
+  }
+
+  seenByNames(msg: ChatMessage): string[] {
+    const names: string[] = [];
+    for (const id of msg.seenBy || []) {
+      const member = this.members.find((m) => m.id === id);
+      if (member) names.push(member.fullName);
+    }
+    return names;
   }
 
   toggleReaction(msg: ChatMessage, emoji: string) {
@@ -1232,6 +1488,35 @@ export class ChatComponent implements OnInit, OnDestroy {
         this.refreshView();
       },
       error: () => this.showToast('Could not add that reaction.'),
+    });
+  }
+
+  // ---------- Deleting a message (for everyone) ----------
+  // The author can delete their own message; an admin or superuser can
+  // delete any message. A regular member never sees Delete on someone
+  // else's message. The stored photo file is NOT removed (see README).
+  canDeleteMessage(msg: ChatMessage): boolean {
+    if (!this.me) return false;
+    return msg.senderId === this.me.id || this.me.role === 'admin' || this.me.role === 'superuser';
+  }
+
+  askDeleteMessage(msg: ChatMessage): void {
+    this.reactMenuFor = null;
+    const prompt =
+      msg.kind === 'photo'
+        ? 'Delete this photo? It cannot be undone.'
+        : 'Delete this message? It cannot be undone.';
+    if (!window.confirm(prompt)) return;
+    this.chat.deleteMessage(msg.id).subscribe({
+      next: () => {
+        this.messages = this.messages.filter((m) => m.id !== msg.id);
+        if (this.replyTo?.id === msg.id) this.replyTo = null;
+        if (this.enlargedPhotoUrl && msg.photoUrl && this.enlargedPhotoUrl === msg.photoUrl) {
+          this.enlargedPhotoUrl = null;
+        }
+        this.refreshView();
+      },
+      error: (err) => this.showToast(err?.error?.error || 'Could not delete that message.'),
     });
   }
 

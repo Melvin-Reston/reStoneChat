@@ -52,6 +52,14 @@ export interface ChatMessage {
   body: string | null;
   photoUrl: string | null;
   kind: 'text' | 'photo';
+  replyToId: number | null;
+  replyTo: {
+    id: number;
+    senderName: string | null;
+    kind: 'text' | 'photo' | null;
+    body: string | null;
+    available: boolean;
+  } | null;
   reactions: Reaction[];
   seenBy: number[];
   createdAt: string;

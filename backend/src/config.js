@@ -26,6 +26,18 @@ const config = {
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '8h',
   timezone: process.env.APP_TIMEZONE || 'Asia/Manila',
   uploadsDir: path.join(__dirname, '..', 'uploads'),
+  // Permanent photo storage (Cloudinary, free tier). When both values are
+  // set, new photos are uploaded to Cloudinary and the message stores the
+  // Cloudinary URL, so redeploys can no longer wipe them. When either is
+  // missing, photos fall back to the local disk as before. Neither value
+  // is a secret: the upload uses an unsigned upload preset, so no API
+  // key or API secret is needed anywhere.
+  // CLOUDINARY_API_BASE is only for tests (point it at a local stub).
+  cloudinary: {
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
+    uploadPreset: process.env.CLOUDINARY_UPLOAD_PRESET || '',
+    apiBase: process.env.CLOUDINARY_API_BASE || 'https://api.cloudinary.com',
+  },
   db: dbConfig(),
 };
 

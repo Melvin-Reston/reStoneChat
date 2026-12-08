@@ -56,7 +56,7 @@ function createApp() {
   router.post('/conversations/:id/seen', requireAuth, messages.markSeen);
 
   router.post('/messages/:messageId/reactions', requireAuth, messages.toggleReaction);
-  router.delete('/messages/:id', requireAuth, requireRole('admin', 'superuser'), messages.deleteMessage);
+  router.delete('/messages/:id', requireAuth, messages.deleteMessage);
   router.get('/uploads/:name', requireAuth, messages.serveUpload);
 
   router.get('/admin/overview', requireAuth, requireRole('admin', 'superuser'), admin.overview);
