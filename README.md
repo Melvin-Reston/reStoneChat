@@ -837,3 +837,88 @@ destroy; a text message deleted the same way calls nothing
 photo-related; thumbnail, lightbox, swipe-to-reply, and 0px
 horizontal overflow at 390px still work. Production `ng build`
 passes (only the known 500 kB budget warning).
+
+## Lag fix — typing no longer lags in long chats (2026-12-08, frontend only, no migration)
+
+The chatbox lagged badly on phones, with keyboard presses delayed,
+worst in long conversations. Three causes, all in the frontend:
+
+- The message list had no `trackBy`, and the 3-second poll replaced
+  the whole messages array with fresh objects, so Angular destroyed
+  and recreated every message bubble (photos included) on every poll,
+  even when nothing had changed. Same for the chat list and other
+  lists.
+- The composer used `[(ngModel)]`, so every keypress ran change
+  detection over the entire page, re-evaluating a dozen template
+  function calls (day label, grouping, avatar colours, seen ticks…)
+  for every bubble.
+- Every poll (messages 3s, chat list 5s, incoming calls 3s) forced a
+  full re-render unconditionally, and "mark seen" fired on every
+  messages poll.
+
+What changed (only `frontend/src/app/pages/chat.component.ts` and
+`chat.component.html`; no backend change, no migration, no design or
+behaviour change):
+
+- `trackBy` by stable id on every repeated list (messages, chats,
+  members, photos, call history, admin and Family lists, reactions),
+  so existing DOM nodes are reused.
+- Polls compare a cheap signature of what is already on screen
+  (message ids + seen-by + reactions + quote availability; chat ids +
+  unread + last message + member presence; and so on). Identical
+  data changes nothing: no array replacement, no re-render. When
+  something did change, unchanged message objects are reused.
+  "Mark seen" now fires only when there is something new to mark;
+  the seen state on the server is exactly the same.
+- Bubble display values (time label, day divider, grouping, avatar
+  initials/colours, emoji-only, seen ticks, Delete permission) are
+  precomputed when messages load, instead of template function calls
+  on every cycle. The rendered result is pixel-identical.
+- The composer no longer uses `[(ngModel)]`: typing only stores the
+  text and toggles the Send button directly, with no page re-render.
+  Enter-to-send, Shift+Enter, reply bar, photo preview, emoji insert
+  and clearing after send behave exactly as before. The chat-list
+  search does the same and reloads after a 200ms pause in typing
+  instead of one request per keypress; same results.
+
+Measured in headless Chromium against the real backend with a
+200-message group chat (20 photos), phone width, CPU throttled 4x to
+approximate a mid-range phone: before, 0 of 200 bubble nodes
+survived 7 seconds of polls and keydown-to-paint was a median of
+about 1.5 seconds per key; after, 200 of 200 nodes survive, typing
+does not recreate any bubble, keydown-to-paint median is about
+30ms, and there are no long tasks while typing. Incoming messages,
+seen ticks (✓ → ✓✓), reactions from other people, swipe-to-reply,
+long-press reactions + Delete, tap-avatar sender card, tap-✓✓
+seen-by, photo lightbox and search filtering were all re-checked.
+Screenshots at 390px and 1280px are pixel-identical before and
+after. Development and production builds pass; the production
+bundle still carries the Render API address.
+
+Honest limit: a very long conversation still renders every bubble
+the API returns (the API returns at most 200 messages). Virtual
+scrolling would be a possible later step; it is not in this fix.
+
+## Latest-messages fix — chats past 200 messages show the newest (2026-12-08, backend query only, no migration)
+
+The messages query returned the OLDEST 200 messages of a chat
+(`ORDER BY created_at ASC LIMIT 200`), so once a conversation passed
+200 messages, newer bubbles never appeared in the chat itself — they
+only showed in the chat-list preview. It now returns the LATEST 200,
+presented oldest-first as before, with the message id breaking
+same-timestamp ties. The API response shape is unchanged and the
+frontend needed no change. The same loader feeds Family & Check-in
+(its latest-50 view is now truly the latest 50) and the send/reaction
+responses (a just-sent message in a long chat is now always found).
+Other lists were audited: call history, group-call history, photos,
+reports, chat list and admin groups already take the latest; member
+search is alphabetical; call-signal polling is cursor-based.
+
+Honest limit: messages older than the latest 200 are not reachable
+in the chat view until a "load older messages" feature exists. They
+remain in the database untouched. Backend suite 121/121 (new test:
+250 messages return exactly the latest 200 ascending, and a brand-new
+message is included). Verified in headless Chromium at 390px with a
+250-message chat: newest message visible at the bottom, a new message
+appears within one poll, and the lag fix still holds (200/200 bubble
+nodes survive poll cycles).

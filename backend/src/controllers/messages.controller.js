@@ -93,9 +93,16 @@ function shapeMessage(row, reactions, seenBy, quotes) {
 }
 
 async function loadMessages(conversationId) {
+  // Latest 200 messages, presented oldest-first. (Was ORDER BY ... ASC
+  // LIMIT 200, which returned the OLDEST 200 — in a chat past 200
+  // messages, newer bubbles never appeared.) id breaks created_at ties
+  // so same-timestamp messages order stably in both directions.
   const result = await db.query(
-    `SELECT * FROM messages WHERE conversation_id = $1
-      ORDER BY created_at ASC, id ASC LIMIT 200`,
+    `SELECT * FROM (
+       SELECT * FROM messages WHERE conversation_id = $1
+        ORDER BY created_at DESC, id DESC LIMIT 200
+     ) latest
+      ORDER BY created_at ASC, id ASC`,
     [conversationId]
   );
   const ids = result.rows.map((r) => r.id);

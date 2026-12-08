@@ -17,6 +17,31 @@ const QUICK_EMOJIS = ['❤️', '😂', '😊', '👍', '🙏', '🎉', '😋', 
 const REACT_EMOJIS = ['❤️', '😂', '😮', '😢', '🙏', '👍'];
 const REPORT_REASONS: ReportReason[] = ['Spam links', 'Off-topic / spam', 'Impersonation', 'Other'];
 
+// One rendered message bubble with every display value precomputed.
+// The template used to call dayKey/dayLabel/isGrouped/gradientForMember/
+// initials/isEmojiOnly/timeLabel/seenTicks/canDeleteMessage for every
+// bubble on every change-detection cycle, and the 3-second poll replaced
+// the whole messages array with fresh objects, so Angular destroyed and
+// recreated every bubble DOM node (photos included) on every poll and
+// re-evaluated all of it on every keypress in the composer. On a phone in
+// a long chat that made typing lag badly. Now: trackBy reuses the DOM
+// nodes, polls that return identical data change nothing, and the
+// template only reads plain fields.
+interface MessageView {
+  msg: ChatMessage;
+  showDay: boolean;
+  dayLabel: string;
+  grouped: boolean;
+  mine: boolean;
+  emojiOnly: boolean;
+  timeLabel: string;
+  ticks: string;
+  senderInitials: string;
+  senderGradient: string;
+  senderTextColor: string;
+  canDelete: boolean;
+}
+
 @Component({
   selector: 'app-chat',
   standalone: true,
@@ -41,6 +66,8 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   @ViewChild('messagesEl') messagesEl?: ElementRef<HTMLDivElement>;
+  @ViewChild('composerEl') composerEl?: ElementRef<HTMLTextAreaElement>;
+  @ViewChild('sendBtnEl') sendBtnEl?: ElementRef<HTMLButtonElement>;
 
   me: Member | null = null;
   view: 'chats' | 'family' | 'photos' | 'calls' | 'settings' | 'admin' = 'chats';
@@ -51,6 +78,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   members: Member[] = [];
   selected: Conversation | null = null;
   messages: ChatMessage[] = [];
+  messageViews: MessageView[] = [];
   photos: PhotoItem[] = [];
   allPhotos: PhotoItem[] = [];
   loading = false;
@@ -243,6 +271,15 @@ export class ChatComponent implements OnInit, OnDestroy {
   private listTimer: ReturnType<typeof setInterval> | null = null;
   private messagesTimer: ReturnType<typeof setInterval> | null = null;
   private lastMessageCount = 0;
+  // Signatures of what is already on screen. A poll that returns the same
+  // signature changes nothing: no array replacement, no change detection.
+  private messagesSig = '';
+  private conversationsSig = '';
+  private membersSig = '';
+  private photosSig = '';
+  private allPhotosSig = '';
+  private callHistorySig = '';
+  private searchTimer: ReturnType<typeof setTimeout> | null = null;
 
   emojis = EMOJIS;
   quickEmojis = QUICK_EMOJIS;
@@ -262,10 +299,17 @@ export class ChatComponent implements OnInit, OnDestroy {
     // The subscription keeps this.me fresh whenever the answer arrives.
     this.auth.loadMe();
     this.auth.user$.subscribe((u) => {
+      const identityChanged = (u?.id ?? null) !== (this.me?.id ?? null) || u?.role !== this.me?.role;
       this.me = u;
       if (u) {
         this.syncPrefsFromMe(u);
         this.settingsName = u.fullName;
+      }
+      // Bubble fields (mine, ticks, Delete) depend on who I am; if the
+      // signed-in user only arrived after the messages, rebuild them.
+      if (identityChanged && this.messages.length > 0) {
+        this.rebuildMessageViews();
+        this.refreshView();
       }
     });
     this.refreshAll(false);
@@ -331,10 +375,19 @@ export class ChatComponent implements OnInit, OnDestroy {
           if (lastId) this.notifiedConversations.set(conv.id, lastId);
         }
         this.notificationsInitialised = true;
+        const sig = this.conversationsSignature(res.conversations);
+        if (sig === this.conversationsSig) return; // nothing on screen changed
+        this.conversationsSig = sig;
         this.conversations = res.conversations;
         if (this.selected) {
           const fresh = res.conversations.find((c) => c.id === this.selected!.id);
-          if (fresh) this.selected = fresh;
+          if (fresh) {
+            const memberIdsChanged =
+              fresh.members.map((m) => m.id).join(',') !== this.selected.members.map((m) => m.id).join(',');
+            this.selected = fresh;
+            // Seen ticks depend on who is in the chat.
+            if (memberIdsChanged && this.messages.length > 0) this.rebuildMessageViews();
+          }
         }
         this.refreshView();
       },
@@ -347,6 +400,9 @@ export class ChatComponent implements OnInit, OnDestroy {
   loadMembers() {
     this.chat.listMembers().subscribe({
       next: (res) => {
+        const sig = this.membersSignature(res.members);
+        if (sig === this.membersSig) return;
+        this.membersSig = sig;
         this.members = res.members;
         this.refreshView();
       },
@@ -941,6 +997,100 @@ export class ChatComponent implements OnInit, OnDestroy {
     return seen ? '✓✓' : '✓';
   }
 
+  // ---------- Lag fix: trackBy, poll signatures, precomputed bubbles ----------
+  trackById(_index: number, item: { id: number }): number {
+    return item.id;
+  }
+
+  trackByMessageView(_index: number, view: MessageView): number {
+    return view.msg.id;
+  }
+
+  trackByReaction(_index: number, r: { emoji: string }): string {
+    return r.emoji;
+  }
+
+  trackByValue(_index: number, value: string): string {
+    return value;
+  }
+
+  trackByFamilyChild(_index: number, child: FamilyChild): number {
+    return child.member.id;
+  }
+
+  // Everything about a message that can change on screen after it is sent:
+  // who has seen it, its reactions, and whether a quoted original is still
+  // available. Body, photo, sender and time never change.
+  private messageSig(msg: ChatMessage): string {
+    const reactions = msg.reactions.map((r) => `${r.emoji}x${r.count}${r.mine ? '!' : ''}`).join(',');
+    const seen = [...msg.seenBy].sort((a, b) => a - b).join('.');
+    const quote = msg.replyTo ? (msg.replyTo.available ? 'q' : 'x') : '';
+    return `${msg.id}:${seen}:${reactions}:${quote}`;
+  }
+
+  private messagesSignature(list: ChatMessage[]): string {
+    return list.map((m) => this.messageSig(m)).join('|');
+  }
+
+  private conversationsSignature(list: Conversation[]): string {
+    return list
+      .map((c) => {
+        const members = c.members.map((m) => `${m.id}${m.presence[0]}${m.fullName}`).join(',');
+        const last = c.lastMessage ? `${c.lastMessage.id}:${c.lastMessage.body || ''}:${c.lastMessage.kind}` : '';
+        return `${c.id}:${c.kind}:${c.name || ''}:${c.archived ? 'a' : ''}:${c.unreadCount}:${last}:${members}`;
+      })
+      .join('|');
+  }
+
+  private membersSignature(list: Member[]): string {
+    return list.map((m) => `${m.id}:${m.fullName}:${m.login}:${m.role}:${m.status}:${m.presence}`).join('|');
+  }
+
+  // Time labels never change for a given message, so format each once.
+  // The day-divider label ("Today"/"Yesterday") is computed fresh on each
+  // rebuild so it cannot go stale across midnight.
+  private labelCache = new Map<number, { time: string; dayKey: string; forDay: string }>();
+
+  private labelsFor(msg: ChatMessage): { time: string; dayKey: string } {
+    // timeLabel depends on whether the message is from today, so a cached
+    // label is only reused within the same day it was computed.
+    const today = this.dayKey(new Date().toISOString());
+    let labels = this.labelCache.get(msg.id);
+    if (!labels || labels.forDay !== today) {
+      labels = { time: this.timeLabel(msg.createdAt), dayKey: this.dayKey(msg.createdAt), forDay: today };
+      if (this.labelCache.size > 1000) this.labelCache.clear();
+      this.labelCache.set(msg.id, labels);
+    }
+    return labels;
+  }
+
+  // Rebuild the precomputed bubble fields from this.messages. Called only
+  // when the messages (or who I am / who is in the chat) actually changed,
+  // never per keypress or per unchanged poll.
+  private rebuildMessageViews(): void {
+    const views: MessageView[] = [];
+    for (let i = 0; i < this.messages.length; i++) {
+      const msg = this.messages[i];
+      const labels = this.labelsFor(msg);
+      const prev = i > 0 ? this.messages[i - 1] : null;
+      views.push({
+        msg,
+        showDay: !prev || labels.dayKey !== this.labelsFor(prev).dayKey,
+        dayLabel: this.dayLabel(msg.createdAt),
+        grouped: this.isGrouped(i),
+        mine: msg.senderId === this.me?.id,
+        emojiOnly: msg.kind === 'text' && this.isEmojiOnly(msg.body),
+        timeLabel: labels.time,
+        ticks: this.seenTicks(msg),
+        senderInitials: initialsFor(msg.senderName),
+        senderGradient: gradientForId(msg.senderId, false),
+        senderTextColor: textColorForId(msg.senderId, false),
+        canDelete: this.canDeleteMessage(msg),
+      });
+    }
+    this.messageViews = views;
+  }
+
   // ---------- Photo previews (authenticated blob object URLs) ----------
   private photoObjectUrls = new Map<string, string>();
   private photoFetchPending = new Set<string>();
@@ -1081,6 +1231,9 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.detailsOpen = false;
     this.closeMenus();
     this.messages = [];
+    this.messageViews = [];
+    this.messagesSig = '';
+    this.photosSig = '';
     this.lastMessageCount = 0;
     this.loadMessages(false);
     this.loadPhotos();
@@ -1097,11 +1250,27 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.chat.listMessages(id).subscribe({
       next: (res) => {
         if (!this.selected || this.selected.id !== id) return;
+        // Mark seen only when there is something new to mark, instead of
+        // on every 3-second poll. The seen state on the server ends up
+        // exactly the same.
+        const unseen = res.messages.some(
+          (m) => m.senderId !== this.me?.id && !m.seenBy.includes(this.me?.id as number)
+        );
+        if (unseen) this.chat.markSeen(id).subscribe({ error: () => {} });
+        const sig = this.messagesSignature(res.messages);
+        if (sig === this.messagesSig) return; // identical to what is on screen
+        this.messagesSig = sig;
         const grew = res.messages.length > this.lastMessageCount;
-        this.messages = res.messages;
+        // Reuse the existing object for every unchanged message, so only
+        // genuinely changed bubbles get new bindings.
+        const oldById = new Map(this.messages.map((m) => [m.id, m]));
+        this.messages = res.messages.map((m) => {
+          const old = oldById.get(m.id);
+          return old && this.messageSig(old) === this.messageSig(m) ? old : m;
+        });
         this.lastMessageCount = res.messages.length;
+        this.rebuildMessageViews();
         if (grew) this.scrollToBottom();
-        this.chat.markSeen(id).subscribe({ error: () => {} });
         this.refreshView();
       },
       error: () => {
@@ -1114,22 +1283,51 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (!this.selected) return;
     this.chat.listPhotos(this.selected.id).subscribe({
       next: (res) => {
+        const sig = res.photos.map((p) => p.id).join('|');
+        if (sig === this.photosSig) return;
+        this.photosSig = sig;
         this.photos = res.photos;
         this.refreshView();
       },
-      error: () => (this.photos = []),
+      error: () => {
+        if (this.photos.length > 0) {
+          this.photos = [];
+          this.photosSig = '';
+          this.refreshView();
+        }
+      },
     });
   }
 
   loadAllPhotos() {
-    this.allPhotos = [];
-    for (const conv of this.conversations) {
+    const convs = this.conversations;
+    if (convs.length === 0) {
+      if (this.allPhotos.length > 0) {
+        this.allPhotos = [];
+        this.allPhotosSig = '';
+        this.refreshView();
+      }
+      return;
+    }
+    // Collect every conversation's photos first, then update once, instead
+    // of clearing the grid and refilling it response by response.
+    const collected: PhotoItem[] = [];
+    let remaining = convs.length;
+    const done = () => {
+      if (--remaining > 0) return;
+      const sig = collected.map((p) => p.id).join('|');
+      if (sig === this.allPhotosSig) return;
+      this.allPhotosSig = sig;
+      this.allPhotos = collected;
+      this.refreshView();
+    };
+    for (const conv of convs) {
       this.chat.listPhotos(conv.id).subscribe({
         next: (res) => {
-          this.allPhotos = [...this.allPhotos, ...res.photos];
-          this.refreshView();
+          collected.push(...res.photos);
+          done();
         },
-        error: () => {},
+        error: () => done(),
       });
     }
   }
@@ -1142,6 +1340,20 @@ export class ChatComponent implements OnInit, OnDestroy {
   }
 
   // ---------- Sending ----------
+  // The composer deliberately does NOT use [(ngModel)]: in this zoneless
+  // app every ngModel keypress ran change detection over the whole page,
+  // including every message bubble, which is what delayed the keyboard.
+  // Typing only stores the text and toggles the Send button directly.
+  onComposerInput(event: Event): void {
+    this.composerText = (event.target as HTMLTextAreaElement).value;
+    this.syncSendButton();
+  }
+
+  private syncSendButton(): void {
+    const btn = this.sendBtnEl?.nativeElement;
+    if (btn) btn.disabled = this.sending || (!this.composerText.trim() && !this.photoDataUrl);
+  }
+
   onComposerKey(event: KeyboardEvent) {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
@@ -1259,11 +1471,15 @@ export class ChatComponent implements OnInit, OnDestroy {
   clearPhoto() {
     this.photoDataUrl = null;
     this.photoName = '';
+    this.syncSendButton();
   }
 
   addEmoji(emoji: string) {
     this.composerText += emoji;
+    const ta = this.composerEl?.nativeElement;
+    if (ta) ta.value = this.composerText;
     this.emojiPickerOpen = false;
+    this.syncSendButton();
     this.refreshView();
   }
 
@@ -1277,13 +1493,17 @@ export class ChatComponent implements OnInit, OnDestroy {
     const body = this.composerText.trim();
     if (!body && !this.photoDataUrl) return;
     this.sending = true;
+    this.syncSendButton();
     this.chat.sendMessage(this.selected.id, body, this.photoDataUrl, this.replyTo?.id ?? null).subscribe({
       next: () => {
         this.composerText = '';
+        const ta = this.composerEl?.nativeElement;
+        if (ta) ta.value = '';
         this.replyTo = null;
         this.clearPhoto();
         this.emojiPickerOpen = false;
         this.sending = false;
+        this.syncSendButton();
         this.loadMessages(true);
         this.loadConversations(true);
         this.loadPhotos();
@@ -1291,6 +1511,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       },
       error: (err) => {
         this.sending = false;
+        this.syncSendButton();
         this.showToast(err?.error?.error || 'Could not send that message.');
       },
     });
@@ -1414,10 +1635,8 @@ export class ChatComponent implements OnInit, OnDestroy {
     const el = document.getElementById(`msg-${id}`);
     if (!el) return;
     el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    // The highlight is a bound class, not a classList tweak on the node:
-    // the 5-second poll replaces the message nodes, which would wipe a
-    // classList highlight at once. The binding re-applies after a
-    // re-render, so the highlight survives until its timer ends.
+    // The highlight is a bound class, so it stays applied until its timer
+    // ends even if a poll re-renders in between.
     this.flashMsgId = id;
     this.refreshView();
     window.setTimeout(() => {
@@ -1484,7 +1703,11 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.chat.toggleReaction(msg.id, emoji).subscribe({
       next: (res) => {
         const i = this.messages.findIndex((m) => m.id === msg.id);
-        if (i >= 0) this.messages[i] = res.message;
+        if (i >= 0) {
+          this.messages[i] = res.message;
+          this.messagesSig = this.messagesSignature(this.messages);
+          this.rebuildMessageViews();
+        }
         this.refreshView();
       },
       error: () => this.showToast('Could not add that reaction.'),
@@ -1513,6 +1736,9 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.chat.deleteMessage(msg.id).subscribe({
       next: () => {
         this.messages = this.messages.filter((m) => m.id !== msg.id);
+        this.messagesSig = this.messagesSignature(this.messages);
+        this.lastMessageCount = this.messages.length;
+        this.rebuildMessageViews();
         if (this.replyTo?.id === msg.id) this.replyTo = null;
         if (this.enlargedPhotoUrl && msg.photoUrl && this.enlargedPhotoUrl === msg.photoUrl) {
           this.enlargedPhotoUrl = null;
@@ -1850,6 +2076,9 @@ export class ChatComponent implements OnInit, OnDestroy {
   loadCallHistory() {
     this.chat.listCalls().subscribe({
       next: (res) => {
+        const sig = res.calls.map((c) => `${c.id}:${c.status}:${c.endedAt || ''}`).join('|');
+        if (sig === this.callHistorySig) return;
+        this.callHistorySig = sig;
         this.callHistory = res.calls;
         this.refreshView();
       },
@@ -2264,11 +2493,15 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.chat.listActiveGroupCalls().subscribe({
       next: (res) => {
         const selectedId = this.selected?.id;
-        this.activeGroupCallForSelected =
+        const next =
           selectedId && this.view === 'chats'
             ? res.groupCalls.find((g) => g.conversationId === selectedId && g.status === 'active') || null
             : null;
-        this.refreshView();
+        const changed =
+          (next?.id ?? null) !== (this.activeGroupCallForSelected?.id ?? null) ||
+          (next?.kind ?? null) !== (this.activeGroupCallForSelected?.kind ?? null);
+        this.activeGroupCallForSelected = next;
+        if (changed) this.refreshView();
       },
       error: () => {},
     });
@@ -3297,7 +3530,15 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.loadConversations(true);
   }
 
-  onSearchChange() {
-    this.loadConversations(true);
+  // The chat-list search also avoids [(ngModel)] + a request per keypress:
+  // store the text at once (polls and tab changes read the field), and
+  // reload the list after a short pause in typing. Same results.
+  onSearchInput(event: Event) {
+    this.search = (event.target as HTMLInputElement).value;
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      this.searchTimer = null;
+      this.loadConversations(true);
+    }, 200);
   }
 }

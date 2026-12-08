@@ -69,7 +69,7 @@
     <button class="admin-console-btn" *ngIf="isAdminOrSuper()" (click)="openAdminConsole()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/></svg> Admin console</button>
     <div class="search-box">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input placeholder="Search rooms or people" [(ngModel)]="search" (ngModelChange)="onSearchChange()" />
+      <input placeholder="Search rooms or people" (input)="onSearchInput($event)" />
     </div>
     <div class="tabs" role="tablist">
       <button class="tab" [class.active]="tab === 'all'" (click)="tab = 'all'; onTabChange()">All</button>
@@ -80,7 +80,7 @@
       <p class="empty" *ngIf="conversations.length === 0" style="padding: 24px 12px;">
         No chats yet. Search for someone to start a private chat, or ask to be added to a group.
       </p>
-      <button class="chat-row" *ngFor="let conv of conversations" [class.active]="selected?.id === conv.id" (click)="selectConversation(conv)">
+      <button class="chat-row" *ngFor="let conv of conversations; trackBy: trackById" [class.active]="selected?.id === conv.id" (click)="selectConversation(conv)">
         <span class="avatar" style="width:48px;height:48px;font-size:15px;" [style.background]="displayGradient(conv)" [style.color]="displayTextColor(conv)">
           {{ displayInitials(conv) }}
           <span class="presence" *ngIf="conv.kind === 'private'" [class.online]="isOnline(conv)" [class.offline]="!isOnline(conv)"></span>
@@ -130,42 +130,42 @@
         <p class="empty" *ngIf="messages.length === 0" style="padding: 32px 12px;">
           No messages yet. Say hello.
         </p>
-        <ng-container *ngFor="let msg of messages; let i = index">
-          <div class="date-divider" *ngIf="i === 0 || dayKey(msg.createdAt) !== dayKey(messages[i - 1].createdAt)">
-            <span>{{ dayLabel(msg.createdAt) }}</span>
+        <ng-container *ngFor="let view of messageViews; trackBy: trackByMessageView">
+          <div class="date-divider" *ngIf="view.showDay">
+            <span>{{ view.dayLabel }}</span>
           </div>
-          <div class="msg-row" [attr.id]="'msg-' + msg.id" [class.mine]="msg.senderId === me?.id" [class.grouped]="isGrouped(i)" [class.flash]="flashMsgId === msg.id">
-            <button type="button" class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i) && selected?.kind === 'group'" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)" (click)="openSenderCard(msg)" [attr.aria-label]="'About ' + msg.senderName">{{ initials(msg.senderName) }}</button>
-            <span class="avatar msg-avatar" *ngIf="msg.senderId !== me?.id && !isGrouped(i) && selected?.kind !== 'group'" [style.background]="gradientForMember(msg.senderId)" [style.color]="textColorForMember(msg.senderId)">{{ initials(msg.senderName) }}</span>
-            <span class="avatar msg-avatar spacer" *ngIf="msg.senderId !== me?.id && isGrouped(i)"></span>
+          <div class="msg-row" [attr.id]="'msg-' + view.msg.id" [class.mine]="view.mine" [class.grouped]="view.grouped" [class.flash]="flashMsgId === view.msg.id">
+            <button type="button" class="avatar msg-avatar" *ngIf="!view.mine && !view.grouped && selected?.kind === 'group'" [style.background]="view.senderGradient" [style.color]="view.senderTextColor" (click)="openSenderCard(view.msg)" [attr.aria-label]="'About ' + view.msg.senderName">{{ view.senderInitials }}</button>
+            <span class="avatar msg-avatar" *ngIf="!view.mine && !view.grouped && selected?.kind !== 'group'" [style.background]="view.senderGradient" [style.color]="view.senderTextColor">{{ view.senderInitials }}</span>
+            <span class="avatar msg-avatar spacer" *ngIf="!view.mine && view.grouped"></span>
             <div class="bubble-wrap">
-              <div class="bubble" [class.emoji-only]="msg.kind === 'text' && isEmojiOnly(msg.body)" [class.bubble-photo]="msg.kind === 'photo'"
-                (pointerdown)="onMsgPressStart(msg, $event)">
-                <div class="bubble-head" *ngIf="!(msg.kind === 'text' && isEmojiOnly(msg.body))">
-                  <span class="bubble-time">{{ timeLabel(msg.createdAt) }} <button type="button" class="ticks ticks-btn" *ngIf="msg.senderId === me?.id" (click)="openSeenBy(msg)" aria-label="Who has seen this message">{{ seenTicks(msg) }}</button></span>
+              <div class="bubble" [class.emoji-only]="view.emojiOnly" [class.bubble-photo]="view.msg.kind === 'photo'"
+                (pointerdown)="onMsgPressStart(view.msg, $event)">
+                <div class="bubble-head" *ngIf="!view.emojiOnly">
+                  <span class="bubble-time">{{ view.timeLabel }} <button type="button" class="ticks ticks-btn" *ngIf="view.mine" (click)="openSeenBy(view.msg)" aria-label="Who has seen this message">{{ view.ticks }}</button></span>
                 </div>
-                <button type="button" class="reply-quote" *ngIf="msg.replyTo" (click)="scrollToOriginal(msg.replyTo.id)" [attr.aria-label]="'Go to quoted message'">
-                  <span class="reply-quote-name">{{ msg.replyTo.available && msg.replyTo.senderName ? msg.replyTo.senderName : 'Original message' }}</span>
-                  <span class="reply-quote-text">{{ msg.replyTo.available ? (msg.replyTo.kind === 'photo' ? 'Photo' : (msg.replyTo.body || '')) : 'Message unavailable' }}</span>
+                <button type="button" class="reply-quote" *ngIf="view.msg.replyTo" (click)="scrollToOriginal(view.msg.replyTo.id)" [attr.aria-label]="'Go to quoted message'">
+                  <span class="reply-quote-name">{{ view.msg.replyTo.available && view.msg.replyTo.senderName ? view.msg.replyTo.senderName : 'Original message' }}</span>
+                  <span class="reply-quote-text">{{ view.msg.replyTo.available ? (view.msg.replyTo.kind === 'photo' ? 'Photo' : (view.msg.replyTo.body || '')) : 'Message unavailable' }}</span>
                 </button>
-                <ng-container *ngIf="msg.kind === 'photo' && msg.photoUrl">
-                  <img *ngIf="photoObjectUrl(msg.photoUrl) as src" [src]="src" alt="Shared photo" draggable="false" tabindex="0" role="button" aria-label="View full photo" (click)="onPhotoClick(msg.photoUrl)" (keydown)="onPhotoKeydown(msg.photoUrl, $event)" (error)="markPhotoFailed(msg.photoUrl)" />
-                  <button type="button" class="photo-failed" *ngIf="photoFailedFor(msg.photoUrl)" (click)="retryPhoto(msg.photoUrl); $event.stopPropagation()">Photo could not be loaded. Tap to retry.</button>
+                <ng-container *ngIf="view.msg.kind === 'photo' && view.msg.photoUrl">
+                  <img *ngIf="photoObjectUrl(view.msg.photoUrl) as src" [src]="src" alt="Shared photo" draggable="false" tabindex="0" role="button" aria-label="View full photo" (click)="onPhotoClick(view.msg.photoUrl)" (keydown)="onPhotoKeydown(view.msg.photoUrl, $event)" (error)="markPhotoFailed(view.msg.photoUrl)" />
+                  <button type="button" class="photo-failed" *ngIf="photoFailedFor(view.msg.photoUrl)" (click)="retryPhoto(view.msg.photoUrl); $event.stopPropagation()">Photo could not be loaded. Tap to retry.</button>
                 </ng-container>
-                <span *ngIf="msg.body" [class.photo-caption]="msg.kind === 'photo'">{{ msg.body }}</span>
+                <span *ngIf="view.msg.body" [class.photo-caption]="view.msg.kind === 'photo'">{{ view.msg.body }}</span>
               </div>
-              <div class="reactions" *ngIf="msg.reactions.length > 0">
-                <button class="reaction-pill" *ngFor="let r of msg.reactions" [class.mine]="r.mine" (click)="toggleReaction(msg, r.emoji)">{{ r.emoji }}<span>{{ r.count }}</span></button>
+              <div class="reactions" *ngIf="view.msg.reactions.length > 0">
+                <button class="reaction-pill" *ngFor="let r of view.msg.reactions; trackBy: trackByReaction" [class.mine]="r.mine" (click)="toggleReaction(view.msg, r.emoji)">{{ r.emoji }}<span>{{ r.count }}</span></button>
               </div>
             </div>
-            <button class="react-add" (click)="reactMenuFor = reactMenuFor === msg.id ? null : msg.id; reportMenuFor = null" aria-label="Add reaction">😊</button>
-            <div class="react-menu" *ngIf="reactMenuFor === msg.id">
-              <button *ngFor="let e of reactEmojis" (click)="toggleReaction(msg, e)">{{ e }}</button>
-              <button type="button" class="react-menu-delete" *ngIf="canDeleteMessage(msg)" (click)="askDeleteMessage(msg)">Delete</button>
+            <button class="react-add" (click)="reactMenuFor = reactMenuFor === view.msg.id ? null : view.msg.id; reportMenuFor = null" aria-label="Add reaction">😊</button>
+            <div class="react-menu" *ngIf="reactMenuFor === view.msg.id">
+              <button *ngFor="let e of reactEmojis; trackBy: trackByValue" (click)="toggleReaction(view.msg, e)">{{ e }}</button>
+              <button type="button" class="react-menu-delete" *ngIf="view.canDelete" (click)="askDeleteMessage(view.msg)">Delete</button>
             </div>
-            <button class="msg-menu-btn" (click)="reportMenuFor = reportMenuFor === msg.id ? null : msg.id; reactMenuFor = null" aria-label="Message actions">⋯</button>
-            <div class="msg-menu" *ngIf="reportMenuFor === msg.id">
-              <button (click)="openReportDialog(msg)">Report message</button>
+            <button class="msg-menu-btn" (click)="reportMenuFor = reportMenuFor === view.msg.id ? null : view.msg.id; reactMenuFor = null" aria-label="Message actions">⋯</button>
+            <div class="msg-menu" *ngIf="reportMenuFor === view.msg.id">
+              <button (click)="openReportDialog(view.msg)">Report message</button>
             </div>
           </div>
         </ng-container>
@@ -188,15 +188,15 @@
           <button class="attach-btn" (click)="photoInput.click()" aria-label="Add a photo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m21 12-8.5 8.5a5.5 5.5 0 0 1-7.8-7.8L13 4.4a3.7 3.7 0 0 1 5.2 5.2l-8.2 8.2a1.85 1.85 0 0 1-2.6-2.6L15 7.5"/></svg></button>
           <div class="input-pill">
             <button class="emoji-btn" (click)="toggleEmojiPicker()" aria-label="Emoji picker">😊</button>
-            <textarea rows="1" placeholder="Message" [(ngModel)]="composerText" (keydown)="onComposerKey($event)"></textarea>
+            <textarea #composerEl rows="1" placeholder="Message" (input)="onComposerInput($event)" (keydown)="onComposerKey($event)"></textarea>
           </div>
-          <button class="send-btn" (click)="sendMessage()" [disabled]="sending || (!composerText.trim() && !photoDataUrl)" aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3-7.5L3 11.5Z"/></svg></button>
+          <button #sendBtnEl class="send-btn" (click)="sendMessage()" [disabled]="sending || (!composerText.trim() && !photoDataUrl)" aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 11.5 21 3l-6.5 18-3-7.5L3 11.5Z"/></svg></button>
         </div>
         <p class="composer-hint">Press Enter to send, Shift + Enter for a new line. Photos must be {{ maxUploadMb() }} MB or smaller.</p>
         <div class="emoji-picker" [class.open]="emojiPickerOpen">
           <h4>Emoji</h4>
           <div class="emoji-grid">
-            <button *ngFor="let e of emojis" (click)="addEmoji(e)">{{ e }}</button>
+            <button *ngFor="let e of emojis; trackBy: trackByValue" (click)="addEmoji(e)">{{ e }}</button>
           </div>
         </div>
       </div>
@@ -221,7 +221,7 @@
         <button class="btn-primary" (click)="showCreateMember = true">+ Add a member</button>
       </div>
       <div class="panel-card">
-        <div class="table-row" *ngFor="let m of members">
+        <div class="table-row" *ngFor="let m of members; trackBy: trackById">
           <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
           <div class="table-row-main">
             <div class="table-row-name">{{ m.fullName }}<span *ngIf="m.id === me?.id"> (you)</span></div>
@@ -249,7 +249,7 @@
       <div class="panel-card">
         <p class="empty" *ngIf="allPhotos.length === 0" style="padding: 20px 0;">No photos shared yet.</p>
         <div class="photo-grid" *ngIf="allPhotos.length > 0">
-          <button class="photo-tile" *ngFor="let p of allPhotos" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
+          <button class="photo-tile" *ngFor="let p of allPhotos; trackBy: trackById" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" [attr.aria-label]="'Enlarge photo from ' + p.senderName"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo from {{ p.senderName }}" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
         </div>
       </div>
     </div>
@@ -262,7 +262,7 @@
       <h2>Calls</h2>
       <p>Call someone from a private chat, or from the list below. Group calls work from a group chat, for up to 6 people.</p>
       <div class="panel-card">
-        <div class="table-row" *ngFor="let m of members">
+        <div class="table-row" *ngFor="let m of members; trackBy: trackById">
           <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
           <div class="table-row-main">
             <div class="table-row-name">{{ m.fullName }}</div>
@@ -274,7 +274,7 @@
       </div>
     </div>
     <div class="panel-card" style="max-width:860px;width:100%;margin:16px auto 0;">
-      <div class="table-row" *ngFor="let c of callHistory">
+      <div class="table-row" *ngFor="let c of callHistory; trackBy: trackById">
         <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="c.other ? memberGradient(c.other) : ''" [style.color]="c.other ? memberTextColor(c.other) : ''">{{ c.other ? initials(c.other.fullName) : '?' }}</span>
         <div class="table-row-main">
           <div class="table-row-name">{{ c.other ? c.other.fullName : 'Call' }}</div>
@@ -420,7 +420,7 @@
               <table class="admin-table">
                 <thead><tr><th>Group</th><th>Members</th><th>Status</th><th>Last active</th><th class="num">Action</th></tr></thead>
                 <tbody>
-                  <tr *ngFor="let g of filteredAdminGroups()">
+                  <tr *ngFor="let g of filteredAdminGroups(); trackBy: trackById">
                     <td>
                       <span class="user-cell">
                         <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="groupGradient(g.id)" [style.color]="'#0B4D2E'">{{ initials(g.name || 'Group chat') }}</span>
@@ -462,7 +462,7 @@
             </div>
           </div>
           <p class="empty" *ngIf="reports.length === 0" style="padding: 32px 12px;">No reports yet.</p>
-          <article class="report-card" *ngFor="let r of reports">
+          <article class="report-card" *ngFor="let r of reports; trackBy: trackById">
             <div class="report-top">
               <div class="report-title-row">
                 <span class="status-pill" [class.open]="r.status === 'open'" [class.resolved]="r.status === 'resolved'">{{ r.status === 'open' ? 'Open' : 'Resolved' }}</span>
@@ -581,7 +581,7 @@
                   <input id="family-search" [(ngModel)]="familySearch" (ngModelChange)="onFamilySearch()" placeholder="Search by name or login…" />
                 </div>
                 <div class="pick-list" *ngIf="familySearchResults.length > 0">
-                  <button type="button" class="pick-row" [class.checked]="familyCandidate?.id === m.id" *ngFor="let m of familySearchResults" (click)="selectFamilyCandidate(m)">
+                  <button type="button" class="pick-row" [class.checked]="familyCandidate?.id === m.id" *ngFor="let m of familySearchResults; trackBy: trackById" (click)="selectFamilyCandidate(m)">
                     <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
                     <span class="pick-row-main">
                       <span class="pick-row-name">{{ m.fullName }}</span>
@@ -616,7 +616,7 @@
                   </span>
                   <span class="you-pill">You</span>
                 </div>
-                <button type="button" class="family-member-row selectable" [class.selected]="selectedChild?.member.id === child.member.id" *ngFor="let child of familyChildren" (click)="selectFamilyChild(child)">
+                <button type="button" class="family-member-row selectable" [class.selected]="selectedChild?.member.id === child.member.id" *ngFor="let child of familyChildren; trackBy: trackByFamilyChild" (click)="selectFamilyChild(child)">
                   <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(child.member)" [style.color]="memberTextColor(child.member)">{{ initials(child.member.fullName) }}</span>
                   <span class="pick-row-main">
                     <span class="pick-row-name">{{ child.member.fullName }}</span>
@@ -642,7 +642,7 @@
                   <p class="setting-note">Read-only check-in. You cannot send messages as {{ selectedChild.member.fullName }}.</p>
                   <p class="form-error" *ngIf="checkInError">{{ checkInError }}</p>
                   <h4 class="checkin-label">Who they are chatting with</h4>
-                  <div class="checkin-conv" *ngFor="let conv of checkIn.conversations">
+                  <div class="checkin-conv" *ngFor="let conv of checkIn.conversations; trackBy: trackById">
                     <button type="button" class="checkin-conv-main" (click)="selectCheckInConversation(conv)">
                       <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="groupGradient(conv.id)" [style.color]="'#0B4D2E'">{{ initials(familyConversationName(conv)) }}</span>
                       <span class="pick-row-main">
@@ -657,7 +657,7 @@
                   <p class="empty" *ngIf="checkIn.conversations.length === 0" style="padding: 12px 0;">No chats yet for this child.</p>
                   <div class="checkin-messages" *ngIf="checkInSelectedConversation">
                     <h4 class="checkin-label">Recent messages — {{ familyConversationName(checkInSelectedConversation) }} (read-only)</h4>
-                    <div class="checkin-msg" *ngFor="let m of checkInMessages">
+                    <div class="checkin-msg" *ngFor="let m of checkInMessages; trackBy: trackById">
                       <b>{{ m.senderName }}</b>
                       <span class="checkin-msg-time">{{ timeLabel(m.createdAt) }}</span>
                       <span class="checkin-msg-body">{{ m.kind === 'photo' ? 'Photo message' : (m.body || '') }}</span>
@@ -666,7 +666,7 @@
                   </div>
                   <div class="blocked-list" *ngIf="selectedChild.blocked.length > 0">
                     <h4 class="checkin-label">Blocked contacts</h4>
-                    <div class="blocked-row" *ngFor="let b of selectedChild.blocked">
+                    <div class="blocked-row" *ngFor="let b of selectedChild.blocked; trackBy: trackById">
                       <span>{{ b.fullName }} · {{ b.login }}</span>
                       <button class="btn-ghost small" (click)="unblockFamilyContact(selectedChild, b)">Unblock</button>
                     </div>
@@ -706,7 +706,7 @@
         <table class="admin-table">
           <thead><tr><th>User</th><th>Role</th><th>Status</th><th>Joined</th><th class="num">Action</th></tr></thead>
           <tbody>
-            <tr *ngFor="let m of filteredAdminMembers()">
+            <tr *ngFor="let m of filteredAdminMembers(); trackBy: trackById">
               <td>
                 <span class="user-cell">
                   <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
@@ -757,7 +757,7 @@
       <button *ngIf="videoCallsEnabled()" (click)="openCall('video', selected, null)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="13" height="12" rx="2"/><path d="m15 10 6-3v10l-6-3"/></svg>Video</button>
     </div>
     <h3>Members {{ selected.members.length }}</h3>
-    <div class="member-row" *ngFor="let m of selected.members">
+    <div class="member-row" *ngFor="let m of selected.members; trackBy: trackById">
       <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
       <div class="member-row-main">
         <div class="member-row-name">{{ m.fullName }}<span *ngIf="m.id === me?.id"> (you)</span></div>
@@ -769,7 +769,7 @@
     <h3>Shared photos</h3>
     <p *ngIf="photos.length === 0" style="font-size:13px;color:var(--muted);">No photos shared in this chat yet.</p>
     <div class="photo-grid" *ngIf="photos.length > 0">
-      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6)" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
+      <button class="photo-tile" *ngFor="let p of photos.slice(0, 6); trackBy: trackById" (click)="photoFailedFor(p.photoUrl) ? retryPhoto(p.photoUrl) : openPhotoOverlay(p.photoUrl)" aria-label="Enlarge shared photo"><img *ngIf="photoObjectUrl(p.photoUrl) as src" [src]="src" alt="Shared photo" (error)="markPhotoFailed(p.photoUrl)" /><span class="photo-failed" *ngIf="photoFailedFor(p.photoUrl)">Photo could not be loaded. Tap to retry.</span></button>
     </div>
     <h3>More</h3>
     <button class="more-row" (click)="loadPhotos()"><span>Photos shared</span><span>{{ photos.length }}</span></button>
@@ -805,7 +805,7 @@
           <input id="new-chat-search" aria-label="Search members" [(ngModel)]="newChatSearch" (ngModelChange)="onNewChatSearch()" placeholder="Search members to add…" />
         </div>
         <div class="pick-list">
-          <button type="button" class="pick-row" [class.checked]="pickedMemberIds.includes(m.id)" *ngFor="let m of filteredPickMembers()" (click)="togglePick(m.id)">
+          <button type="button" class="pick-row" [class.checked]="pickedMemberIds.includes(m.id)" *ngFor="let m of filteredPickMembers(); trackBy: trackById" (click)="togglePick(m.id)">
             <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
             <span class="pick-row-main">
               <span class="pick-row-name">{{ m.fullName }}</span>
@@ -821,7 +821,7 @@
           <input id="new-chat-search-private" aria-label="Search members" [(ngModel)]="newChatSearch" (ngModelChange)="onNewChatSearch()" placeholder="Search members to add…" />
         </div>
         <div class="pick-list">
-          <div class="pick-row" *ngFor="let m of filteredPickMembers()">
+          <div class="pick-row" *ngFor="let m of filteredPickMembers(); trackBy: trackById">
             <span class="avatar" style="width:38px;height:38px;font-size:13px;" [style.background]="memberGradient(m)" [style.color]="memberTextColor(m)">{{ initials(m.fullName) }}</span>
             <span class="pick-row-main">
               <span class="pick-row-name">{{ m.fullName }}</span>
@@ -850,7 +850,7 @@
         <input id="add-search" [(ngModel)]="addSearch" (ngModelChange)="onAddSearch()" placeholder="Type at least 2 letters…" />
       </div>
       <div class="member-pick">
-        <button class="pick-chip" *ngFor="let m of combinedAddMembers()" [class.selected]="addPickedIds.includes(m.id)" (click)="toggleAddPick(m.id)">{{ m.fullName }}</button>
+        <button class="pick-chip" *ngFor="let m of combinedAddMembers(); trackBy: trackById" [class.selected]="addPickedIds.includes(m.id)" (click)="toggleAddPick(m.id)">{{ m.fullName }}</button>
       </div>
       <p *ngIf="combinedAddMembers().length === 0" style="font-size:13px;color:var(--muted);margin-top:8px;">Everyone is already in this group, or no members found.</p>
       <p class="form-error">{{ addError }}</p>
@@ -903,7 +903,7 @@
       <div class="field">
         <label for="report-reason">Reason</label>
         <select id="report-reason" [(ngModel)]="reportReason">
-          <option *ngFor="let r of reportReasons" [value]="r">{{ r }}</option>
+          <option *ngFor="let r of reportReasons; trackBy: trackByValue" [value]="r">{{ r }}</option>
         </select>
       </div>
       <div class="field">
@@ -1083,7 +1083,7 @@
     <strong class="mini-card-name">Seen by</strong>
     <p class="mini-card-empty" *ngIf="seenByNames(seenByMsg).length === 0">No one has seen this yet.</p>
     <ul class="mini-card-list" *ngIf="seenByNames(seenByMsg).length > 0">
-      <li *ngFor="let n of seenByNames(seenByMsg)">{{ n }}</li>
+      <li *ngFor="let n of seenByNames(seenByMsg); trackBy: trackByValue">{{ n }}</li>
     </ul>
   </div>
 

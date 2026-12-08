@@ -375,3 +375,47 @@ test('a reply to a deleted message renders its quote as unavailable', async () =
   assert.equal(found.replyToId, original.body.message.id);
   assert.equal(found.replyTo.available, false);
 });
+
+test('a chat past 200 messages returns the latest 200 in ascending order', async () => {
+  // Fresh private chat so the count is exact.
+  const created = await request(app)
+    .post('/api/conversations/private')
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ memberId: outsiderId });
+  assert.equal(created.status, 201);
+  const convId = created.body.conversation.id;
+  const sender = await pool.query("SELECT id FROM users WHERE login = 'ben'");
+  const senderId = sender.rows[0].id;
+  // 250 messages, one minute apart; the last three share a timestamp so
+  // the id tiebreaker decides their order.
+  await pool.query(
+    `INSERT INTO messages (conversation_id, sender_id, sender_name, body, kind, created_at)
+     SELECT $1, $2, 'Ben', 'msg ' || g, 'text',
+            now() - interval '1 day' + (LEAST(g, 248) * interval '1 minute')
+       FROM generate_series(1, 250) AS g`,
+    [convId, senderId]
+  );
+  const list = await request(app)
+    .get(`/api/conversations/${convId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`);
+  assert.equal(list.status, 200);
+  assert.equal(list.body.messages.length, 200);
+  assert.equal(list.body.messages[0].body, 'msg 51');
+  assert.equal(list.body.messages[199].body, 'msg 250');
+  const ids = list.body.messages.map((m) => m.id);
+  assert.deepEqual(ids, [...ids].sort((a, b) => a - b));
+  // A brand-new message is included (and shaped in the send response),
+  // pushing the oldest of the window out.
+  const sent = await request(app)
+    .post(`/api/conversations/${convId}/messages`)
+    .set('Authorization', `Bearer ${benToken}`)
+    .send({ body: 'brand new' });
+  assert.equal(sent.status, 201);
+  assert.equal(sent.body.message.body, 'brand new');
+  const after = await request(app)
+    .get(`/api/conversations/${convId}/messages`)
+    .set('Authorization', `Bearer ${outsiderToken}`);
+  assert.equal(after.body.messages.length, 200);
+  assert.equal(after.body.messages[0].body, 'msg 52');
+  assert.equal(after.body.messages[199].body, 'brand new');
+});
