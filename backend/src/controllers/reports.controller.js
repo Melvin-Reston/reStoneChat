@@ -1,6 +1,7 @@
 const db = require('../db');
 const { badRequest, notFound, forbidden } = require('../utils/httpError');
 const { requireMembership } = require('./conversations.controller');
+const { deleteStoredPhoto } = require('../utils/photoDelete');
 
 const REASONS = ['Spam links', 'Off-topic / spam', 'Impersonation', 'Other'];
 
@@ -174,14 +175,17 @@ async function suspendReport(req, res) {
 }
 
 // POST /api/reports/:id/remove-message — admin only. Hard-deletes the
-// reported message (reactions/reads cascade; the photo file stays on disk),
-// then resolves the report.
+// reported message (reactions/reads cascade; the stored photo is
+// deleted too, same as a normal message delete), then resolves the
+// report.
 async function removeMessageReport(req, res) {
   const report = await loadOpenReport(req);
   if (!report.message_id) throw badRequest('That message has already been removed.');
-  const found = await db.query('SELECT id FROM messages WHERE id = $1', [report.message_id]);
+  const found = await db.query('SELECT id, photo_url FROM messages WHERE id = $1', [report.message_id]);
   if (!found.rows[0]) throw badRequest('That message has already been removed.');
   await db.query('DELETE FROM messages WHERE id = $1', [report.message_id]);
+  // Only now, once the message is really gone, delete its stored photo.
+  await deleteStoredPhoto(found.rows[0].photo_url);
   const resolved = await resolveReport(report.id, 'message_removed', req.user.id);
   res.json({ report: await shapeReport(resolved, req.user.id) });
 }

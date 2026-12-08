@@ -6,6 +6,7 @@ const { config } = require('../config');
 const { badRequest, notFound, forbidden, HttpError } = require('../utils/httpError');
 const { requireMembership } = require('./conversations.controller');
 const { getAppSettings } = require('../utils/settings');
+const { deleteStoredPhoto } = require('../utils/photoDelete');
 
 const PHOTO_TYPES = {
   'image/png': 'png',
@@ -276,12 +277,14 @@ async function serveUpload(req, res) {
 // can delete a message for everyone. Hard delete: reactions and reads
 // cascade, and any reply quoting it renders as unavailable. A regular
 // member deleting someone else's message gets 403; a stranger to the
-// conversation gets 404 without leaking. The stored photo file is NOT
-// removed (local-disk files stay on disk, Cloudinary images stay stored).
+// conversation gets 404 without leaking. The stored photo is deleted
+// too (Cloudinary destroy when the API key + secret are configured,
+// local file removed from disk); a failed photo delete never fails
+// the message deletion — the message is still gone.
 async function deleteMessage(req, res) {
   const id = Number(req.params.id);
   const found = await db.query(
-    'SELECT id, conversation_id, sender_id FROM messages WHERE id = $1',
+    'SELECT id, conversation_id, sender_id, photo_url FROM messages WHERE id = $1',
     [id]
   );
   if (!found.rows[0]) throw notFound('That message was not found.');
@@ -295,6 +298,8 @@ async function deleteMessage(req, res) {
     }
   }
   await db.query('DELETE FROM messages WHERE id = $1', [id]);
+  // Only now, once the message is really gone, delete its stored photo.
+  await deleteStoredPhoto(found.rows[0].photo_url);
   res.json({ removed: true });
 }
 

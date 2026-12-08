@@ -33,10 +33,20 @@ const config = {
   // is a secret: the upload uses an unsigned upload preset, so no API
   // key or API secret is needed anywhere.
   // CLOUDINARY_API_BASE is only for tests (point it at a local stub).
+  //
+  // Deleting a photo from Cloudinary is different from uploading one:
+  // only the signed Admin API can destroy an image, so it needs
+  // CLOUDINARY_API_KEY + CLOUDINARY_API_SECRET (Dashboard → API Keys).
+  // Both are OPTIONAL and server-only: when they are unset, deleting a
+  // photo message still deletes the message, and the stored image is
+  // simply left in Cloudinary (logged server-side). They are never sent
+  // to the frontend and never belong in the repo.
   cloudinary: {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || '',
     uploadPreset: process.env.CLOUDINARY_UPLOAD_PRESET || '',
     apiBase: process.env.CLOUDINARY_API_BASE || 'https://api.cloudinary.com',
+    apiKey: process.env.CLOUDINARY_API_KEY || '',
+    apiSecret: process.env.CLOUDINARY_API_SECRET || '',
   },
   db: dbConfig(),
 };

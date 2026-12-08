@@ -266,7 +266,7 @@ test('the author can delete their own text message', async () => {
   assert.equal(list.body.messages.find((m) => m.id === sent.body.message.id), undefined);
 });
 
-test('the author can delete their own photo message, and the file stays on disk', async () => {
+test('the author can delete their own photo message, and the file is removed from disk', async () => {
   const fs = require('node:fs');
   const path = require('node:path');
   const tinyPng =
@@ -285,8 +285,8 @@ test('the author can delete their own photo message, and the file stays on disk'
     .get(`/api/conversations/${conversationId}/messages`)
     .set('Authorization', `Bearer ${benToken}`);
   assert.equal(list.body.messages.find((m) => m.id === sent.body.message.id), undefined);
-  // The stored photo file is deliberately left on disk.
-  assert.ok(fs.existsSync(path.join(__dirname, '..', 'uploads', fileName)));
+  // Deleting the message now deletes its stored photo file too.
+  assert.ok(!fs.existsSync(path.join(__dirname, '..', 'uploads', fileName)));
 });
 
 test('another regular member cannot delete someone else\'s message', async () => {
