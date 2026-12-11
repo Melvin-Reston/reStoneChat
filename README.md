@@ -4,6 +4,36 @@ Private chat for family and class. A separate project, not for public users,
 and not for income. Simple: chat, group chat, private chat, emojis, 1-to-1
 voice + video calls, and real group voice + video calls.
 
+## Web Push notifications (apply-last build)
+
+Real push notifications for new messages and incoming calls, even when
+the installed app is closed. A service worker (`frontend/public/sw.js`,
+push only — it never caches the app) shows the notification and opens
+the right chat when tapped; it stays quiet when that same chat is
+already open and focused.
+
+Upgrade: unzip this build last/alone over the `familychat` folder and
+keep the existing `backend/.env`. Run `npm install` in `backend` (one
+new dependency: `web-push`), then `npm run migrate` in `backend` —
+expect `Applied 007_web_push.sql` (001–006 "Already applied"). No
+frontend `npm install` is needed and no VAPID keys need setting: the
+server generates its own key pair once and stores it in the database
+(`VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` in
+`backend/.env` are optional overrides only). Then push `test`, merge
+to `live` as usual.
+
+On each phone: open the installed Re-Stone Chat app, go to Account &
+Settings → Notifications, tap **Enable** under "Notifications on this
+device" (or turn Message alerts on), allow notifications when the
+browser asks, then tap **Send test notification** to confirm.
+
+Limits: on iPhone/iPad this works only from the Home Screen installed
+app (iOS 16.4+), not a Safari tab. Aggressive battery savers can delay
+notifications. The free Render API sleeping can delay the first
+message/call that wakes it, so that notification can arrive late.
+Signing out removes that device's subscription server-side, so a
+shared phone stops getting the previous user's notifications.
+
 ## Redesign 3 — Super user, Group management, System settings, Family & Check-in
 
 Redesign 3 is built on Redesign 2. The screens below come from the three

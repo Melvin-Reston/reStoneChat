@@ -305,9 +305,17 @@
         <div class="setting-row">
           <div class="setting-main">
             <div class="setting-title">Message alerts</div>
-            <div class="setting-desc">Show desktop notifications for new messages</div>
+            <div class="setting-desc">Get notified of new messages and calls, even when the app is closed</div>
           </div>
           <button class="toggle-check" [class.on]="messageAlertsEnabled" (click)="toggleMessageAlerts()" [attr.aria-pressed]="messageAlertsEnabled" aria-label="Message alerts"><span *ngIf="messageAlertsEnabled">✓</span></button>
+        </div>
+        <div class="setting-row">
+          <div class="setting-main">
+            <div class="setting-title">Notifications on this device</div>
+            <div class="setting-desc">{{ pushStatusText() }}</div>
+          </div>
+          <button class="outline-pill" *ngIf="pushStatus === 'off'" (click)="enablePushOnDevice()" [disabled]="pushBusy">{{ pushBusy ? 'Enabling…' : 'Enable' }}</button>
+          <button class="outline-pill" *ngIf="pushStatus === 'enabled'" (click)="sendTestNotification()" [disabled]="pushTestBusy">{{ pushTestBusy ? 'Sending…' : 'Send test notification' }}</button>
         </div>
         <div class="setting-row">
           <div class="setting-main">

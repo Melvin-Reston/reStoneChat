@@ -6,7 +6,7 @@ const app = createApp();
 
 async function resetDb() {
   await pool.query(
-    'TRUNCATE reports, group_call_signals, group_call_participants, group_calls, call_signals, calls, message_reads, message_reactions, messages, conversation_members, conversations, family_blocks, family_links, users RESTART IDENTITY CASCADE'
+    'TRUNCATE push_subscriptions, reports, group_call_signals, group_call_participants, group_calls, call_signals, calls, message_reads, message_reactions, messages, conversation_members, conversations, family_blocks, family_links, users RESTART IDENTITY CASCADE'
   );
   await pool.query(
     `INSERT INTO app_settings (id, allow_signup, require_email_verification, retention_period, max_upload_mb, video_calls_enabled, max_group_call_participants)

@@ -11,6 +11,7 @@ export interface Member {
   createdAt: string;
   readReceiptsEnabled: boolean;
   showOnlineStatus: boolean;
+  messageAlertsEnabled?: boolean;
   messagingPaused?: boolean;
 }
 
@@ -180,6 +181,7 @@ export interface AdminGroup {
 export interface ServerPreferences {
   readReceiptsEnabled: boolean;
   showOnlineStatus: boolean;
+  messageAlertsEnabled?: boolean;
 }
 
 export type SystemRetentionPeriod = '30 days' | '90 days' | '6 months' | '1 year' | 'forever';

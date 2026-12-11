@@ -217,7 +217,7 @@ export class ChatService {
     return this.http.patch<{ user: Member }>(`${this.base}/members/me`, { fullName });
   }
 
-  updateMe(body: { fullName?: string; readReceiptsEnabled?: boolean; showOnlineStatus?: boolean }) {
+  updateMe(body: { fullName?: string; readReceiptsEnabled?: boolean; showOnlineStatus?: boolean; messageAlertsEnabled?: boolean }) {
     return this.http.patch<{ user: Member }>(`${this.base}/members/me`, body);
   }
 

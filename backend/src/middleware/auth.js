@@ -27,7 +27,8 @@ async function requireAuth(req, res, next) {
 
   const result = await db.query(
     `SELECT id, login, full_name, role, status, token_version, last_seen_at,
-            created_at, read_receipts_enabled, show_online_status, messaging_paused
+            created_at, read_receipts_enabled, show_online_status, messaging_paused,
+            message_alerts_enabled
        FROM users WHERE id = $1`,
     [payload.sub]
   );

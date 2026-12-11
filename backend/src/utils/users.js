@@ -28,6 +28,7 @@ function publicUser(row, viewerId) {
     lastSeenAt,
     createdAt: row.created_at,
     readReceiptsEnabled: row.read_receipts_enabled !== false,
+    messageAlertsEnabled: row.message_alerts_enabled !== false,
     showOnlineStatus: showOnline,
     messagingPaused: row.messaging_paused === true,
   };

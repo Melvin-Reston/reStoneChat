@@ -5,7 +5,7 @@ const { publicUser } = require('../utils/users');
 const { validPassword } = require('./auth.controller');
 
 const USER_COLUMNS =
-  'id, login, full_name, role, status, last_seen_at, created_at, read_receipts_enabled, show_online_status, messaging_paused';
+  'id, login, full_name, role, status, last_seen_at, created_at, read_receipts_enabled, show_online_status, messaging_paused, message_alerts_enabled';
 
 // GET /api/members — an admin or superuser sees everyone. A regular member sees only
 // themselves plus people they share at least one conversation with, so a
@@ -179,6 +179,10 @@ async function updateMe(req, res) {
   if (typeof req.body.showOnlineStatus === 'boolean') {
     params.push(req.body.showOnlineStatus);
     sets.push(`show_online_status = $${params.length}`);
+  }
+  if (typeof req.body.messageAlertsEnabled === 'boolean') {
+    params.push(req.body.messageAlertsEnabled);
+    sets.push(`message_alerts_enabled = $${params.length}`);
   }
   if (sets.length === 0) throw badRequest('Nothing to save.');
   params.push(req.user.id);

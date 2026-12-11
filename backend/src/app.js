@@ -14,6 +14,7 @@ const admin = require('./controllers/admin.controller');
 const reports = require('./controllers/reports.controller');
 const settings = require('./controllers/settings.controller');
 const family = require('./controllers/family.controller');
+const push = require('./controllers/push.controller');
 const { requireAuth, requireRole } = require('./middleware/auth');
 const { errorHandler } = require('./middleware/errorHandler');
 
@@ -31,6 +32,10 @@ function createApp() {
   router.post('/auth/register', auth.register);
   router.get('/public-settings', settings.getPublicSettings);
   router.get('/settings', requireAuth, settings.getMemberSettings);
+  router.get('/push/public-key', requireAuth, push.publicKey);
+  router.post('/push/subscriptions', requireAuth, push.subscribe);
+  router.delete('/push/subscriptions', requireAuth, push.unsubscribe);
+  router.post('/push/test', requireAuth, push.test);
   router.get('/auth/me', requireAuth, auth.me);
   router.post('/auth/change-password', requireAuth, auth.changePassword);
 

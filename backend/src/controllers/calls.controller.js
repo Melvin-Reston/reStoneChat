@@ -3,6 +3,7 @@ const { badRequest, notFound, forbidden } = require('../utils/httpError');
 const { publicUser } = require('../utils/users');
 const { requireMembership } = require('./conversations.controller');
 const { getAppSettings } = require('../utils/settings');
+const { notifyIncomingCall } = require('../utils/push');
 
 const RING_SECONDS = 60;
 const SIGNAL_KINDS = ['offer', 'answer', 'ice-candidate', 'hangup'];
@@ -109,6 +110,12 @@ async function createCall(req, res) {
      VALUES ($1, $2, $3, $4) RETURNING *`,
     [conversationId, req.user.id, calleeId, kind]
   );
+  void notifyIncomingCall({
+    userIds: [calleeId],
+    callerName: req.user.full_name,
+    kind,
+    conversationId,
+  });
   res.status(201).json({ call: await shapeCall(result.rows[0], req.user.id) });
 }
 

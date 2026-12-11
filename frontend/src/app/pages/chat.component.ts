@@ -4,6 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { AuthService } from '../core/auth.service';
 import { ChatService } from '../core/chat.service';
+import { PushService, PushStatus } from '../core/push.service';
 import { ChatMessage, Conversation, Member, PhotoItem, CallRecord, GroupCallParticipant, GroupCallRecord, ReportItem, ReportReason, AdminOverview, AdminGroup, SystemSettings, MemberSettings, FamilyChild, FamilyConversation } from '../core/models';
 import { avatarGradient as gradientForId, avatarTextColor as textColorForId, initials as initialsFor } from '../core/avatar';
 
@@ -51,6 +52,7 @@ interface MessageView {
 export class ChatComponent implements OnInit, OnDestroy {
   private auth = inject(AuthService);
   private chat = inject(ChatService);
+  private push = inject(PushService);
   private router = inject(Router);
   private cd = inject(ChangeDetectorRef);
 
@@ -184,9 +186,18 @@ export class ChatComponent implements OnInit, OnDestroy {
   settingsDone = '';
   showEditProfile = false;
 
-  // Device-local preferences (localStorage, default ON for a new device).
+  // Message alerts are a server-side account setting (so push can
+  // respect them); the ringtone stays device-local.
   messageAlertsEnabled = true;
   callRingtoneEnabled = true;
+  // Web Push state on THIS device, shown in Account & Settings.
+  pushStatus: PushStatus = 'off';
+  pushBusy = false;
+  pushTestBusy = false;
+  private pushEnsuredForUserId: number | null = null;
+  private alertsReconciled = false;
+  // Chat to open from a notification tap (/?chat=<id>), once loaded.
+  private pendingChatId: number | null = null;
   // Server-side preferences, from the signed-in user record.
   readReceiptsEnabled = true;
   showOnlineStatus = true;
@@ -287,6 +298,14 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   ngOnInit() {
     this.loadDevicePrefs();
+    try {
+      const chatParam = Number(new URLSearchParams(window.location.search).get('chat'));
+      if (Number.isInteger(chatParam) && chatParam > 0) this.pendingChatId = chatParam;
+    } catch {
+      // No deep link; open on the chat list as usual.
+    }
+    void this.push.ensureRegistration();
+    void this.refreshPushStatus();
     this.me = this.auth.currentUser;
     if (this.me) {
       this.syncPrefsFromMe(this.me);
@@ -304,6 +323,17 @@ export class ChatComponent implements OnInit, OnDestroy {
       if (u) {
         this.syncPrefsFromMe(u);
         this.settingsName = u.fullName;
+        this.reconcileAlertsPreference(u);
+        // Already-granted permission + alerts on: silently make sure
+        // this device is registered for push (no prompt can appear).
+        if (
+          u.messageAlertsEnabled !== false &&
+          this.messageAlertsEnabled &&
+          this.pushEnsuredForUserId !== u.id
+        ) {
+          this.pushEnsuredForUserId = u.id;
+          void this.push.ensureRegistered().then(() => this.refreshPushStatus());
+        }
       }
       // Bubble fields (mine, ticks, Delete) depend on who I am; if the
       // signed-in user only arrived after the messages, rebuild them.
@@ -375,6 +405,16 @@ export class ChatComponent implements OnInit, OnDestroy {
           if (lastId) this.notifiedConversations.set(conv.id, lastId);
         }
         this.notificationsInitialised = true;
+        if (this.pendingChatId) {
+          const target = res.conversations.find((c) => c.id === this.pendingChatId);
+          this.pendingChatId = null;
+          if (target) {
+            this.conversations = res.conversations;
+            this.conversationsSig = this.conversationsSignature(res.conversations);
+            this.selectConversation(target);
+            return;
+          }
+        }
         const sig = this.conversationsSignature(res.conversations);
         if (sig === this.conversationsSig) return; // nothing on screen changed
         this.conversationsSig = sig;
@@ -435,17 +475,125 @@ export class ChatComponent implements OnInit, OnDestroy {
     this.settingsName = u.fullName;
     this.readReceiptsEnabled = u.readReceiptsEnabled !== false;
     this.showOnlineStatus = u.showOnlineStatus !== false;
+    if (u.messageAlertsEnabled !== undefined) {
+      this.messageAlertsEnabled = u.messageAlertsEnabled !== false;
+    }
+  }
+
+  // Message alerts used to be device-local. If this device had them
+  // turned off before the server setting existed, carry that choice to
+  // the account once instead of silently turning alerts back on.
+  private reconcileAlertsPreference(u: Member) {
+    if (this.alertsReconciled) return;
+    this.alertsReconciled = true;
+    try {
+      if (localStorage.getItem('restone_alerts_synced') === 'true') return;
+      const local = localStorage.getItem('restone_message_alerts');
+      localStorage.setItem('restone_alerts_synced', 'true');
+      if (local === 'false' && u.messageAlertsEnabled !== false) {
+        this.messageAlertsEnabled = false;
+        this.chat.updateMe({ messageAlertsEnabled: false }).subscribe({
+          next: (res) => {
+            this.auth.setUser(res.user);
+            this.me = res.user;
+          },
+          error: () => {},
+        });
+      }
+    } catch {
+      // Storage unavailable: the server setting stands.
+    }
+  }
+
+  async refreshPushStatus() {
+    this.pushStatus = await this.push.status();
+    this.refreshView();
+  }
+
+  pushStatusText(): string {
+    switch (this.pushStatus) {
+      case 'enabled':
+        return 'Notifications are on for this device.';
+      case 'blocked':
+        return 'Notifications are blocked in this browser. Allow notifications for this site in the browser settings, then come back here.';
+      case 'ios-not-installed':
+        return 'On iPhone or iPad, add Re-Stone Chat to your Home Screen first, then open it from there to turn on notifications.';
+      case 'unsupported':
+        return 'This browser does not support notifications.';
+      default:
+        return 'Notifications are not set up on this device yet.';
+    }
+  }
+
+  // The Enable button in Settings: turn the account setting on and
+  // subscribe this device (the tap lets the browser ask permission).
+  async enablePushOnDevice() {
+    if (this.pushBusy) return;
+    this.pushBusy = true;
+    try {
+      this.messageAlertsEnabled = true;
+      this.saveDevicePrefs();
+      this.saveAlertsPreference(true);
+      this.pushStatus = await this.push.enable();
+      if (this.pushStatus === 'enabled') {
+        this.showToast('Notifications are on for this device.');
+      } else if (this.pushStatus === 'blocked') {
+        this.showToast('Notifications are blocked in this browser settings.');
+      } else if (this.pushStatus === 'ios-not-installed') {
+        this.showToast('Add Re-Stone Chat to your Home Screen first, then open it from there.');
+      } else if (this.pushStatus === 'unsupported') {
+        this.showToast('This browser does not support notifications.');
+      }
+    } finally {
+      this.pushBusy = false;
+      this.refreshView();
+    }
+  }
+
+  async sendTestNotification() {
+    if (this.pushTestBusy) return;
+    this.pushTestBusy = true;
+    try {
+      const sent = await this.push.sendTest();
+      this.showToast(
+        sent > 0
+          ? 'Test notification sent. It should appear in a few seconds.'
+          : 'No device is subscribed yet. Enable notifications on this device first.'
+      );
+    } catch {
+      this.showToast('Could not send the test notification. Check the connection and try again.');
+    } finally {
+      this.pushTestBusy = false;
+      this.refreshView();
+    }
+  }
+
+  private saveAlertsPreference(enabled: boolean) {
+    this.chat.updateMe({ messageAlertsEnabled: enabled }).subscribe({
+      next: (res) => {
+        this.auth.setUser(res.user);
+        this.me = res.user;
+      },
+      error: (err) => {
+        this.messageAlertsEnabled = !enabled;
+        this.saveDevicePrefs();
+        this.showToast(err?.error?.error || 'Could not save that setting.');
+        this.refreshView();
+      },
+    });
   }
 
   toggleMessageAlerts() {
     this.messageAlertsEnabled = !this.messageAlertsEnabled;
     this.saveDevicePrefs();
-    if (this.messageAlertsEnabled && typeof Notification !== 'undefined') {
-      try {
-        if (Notification.permission === 'default') void Notification.requestPermission();
-      } catch {
-        // Permission request failed; alerts simply will not show.
-      }
+    const enabled = this.messageAlertsEnabled;
+    if (enabled) {
+      // Start the permission request straight from the tap, before any
+      // network call, so the browser still counts it as user-initiated.
+      void this.enablePushOnDevice();
+    } else {
+      void this.push.disable().then(() => this.refreshPushStatus());
+      this.saveAlertsPreference(false);
     }
     this.refreshView();
   }
@@ -534,6 +682,8 @@ export class ChatComponent implements OnInit, OnDestroy {
   // the tab is not focused. Clicking it focuses the app.
   private notifyNewMessage(conv: Conversation) {
     if (!this.messageAlertsEnabled || !this.me) return;
+    // Push already notifies this device; do not pop a second one.
+    if (this.pushStatus === 'enabled') return;
     if (typeof document !== 'undefined' && !document.hidden) return;
     if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
     const last = conv.lastMessage;
@@ -1227,6 +1377,7 @@ export class ChatComponent implements OnInit, OnDestroy {
   // ---------- Selecting and loading messages ----------
   selectConversation(conv: Conversation) {
     this.selected = conv;
+    this.setChatUrl(conv.id);
     this.view = 'chats';
     this.detailsOpen = false;
     this.closeMenus();
@@ -1241,6 +1392,7 @@ export class ChatComponent implements OnInit, OnDestroy {
 
   backToList() {
     this.selected = null;
+    this.setChatUrl(null);
     this.detailsOpen = false;
   }
 
@@ -1900,6 +2052,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       next: () => {
         this.closeDetails();
         this.selected = null;
+        this.setChatUrl(null);
         this.messages = [];
         this.loadConversations(true);
         this.showToast('You left the group.');
@@ -1922,6 +2075,7 @@ export class ChatComponent implements OnInit, OnDestroy {
       next: () => {
         this.closeDetails();
         this.selected = null;
+        this.setChatUrl(null);
         this.messages = [];
         this.loadConversations(true);
         this.showToast('Group deleted.');
@@ -2024,7 +2178,28 @@ export class ChatComponent implements OnInit, OnDestroy {
     });
   }
 
-  signOut() {
+  // Keep ?chat=<id> in the address bar while a chat is open, so the
+  // service worker knows which chat is on screen (and stays quiet for
+  // it) and notification taps can deep-link back to it.
+  private setChatUrl(conversationId: number | null) {
+    try {
+      const url = new URL(window.location.href);
+      if (conversationId) url.searchParams.set('chat', String(conversationId));
+      else url.searchParams.delete('chat');
+      window.history.replaceState(null, '', url.toString());
+    } catch {
+      // URL unavailable: notifications still open the app.
+    }
+  }
+
+  async signOut() {
+    // Stop this device getting my notifications once I sign out (shared
+    // device), but never let a sleeping API hold up signing out.
+    this.pushEnsuredForUserId = null;
+    await Promise.race([
+      this.push.removeThisDeviceFromServer(),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]);
     this.auth.signOut();
     this.router.navigate(['/login']);
   }
@@ -2946,6 +3121,7 @@ export class ChatComponent implements OnInit, OnDestroy {
     if (view === 'photos') this.loadAllPhotos();
     if (view === 'calls') this.loadCallHistory();
     if (view === 'chats') this.refreshAll(true);
+    if (view === 'settings') void this.refreshPushStatus();
   }
 
   setAdminTab(tab: 'overview' | 'users' | 'groups' | 'reports' | 'system-settings' | 'family') {
@@ -3147,6 +3323,7 @@ export class ChatComponent implements OnInit, OnDestroy {
         this.loadAdminOverview();
         if (this.selected?.id === group.id) {
           this.selected = null;
+        this.setChatUrl(null);
           this.messages = [];
           this.loadConversations(true);
         }

@@ -4,6 +4,7 @@ const { publicUser } = require('../utils/users');
 const { requireMembership } = require('./conversations.controller');
 const { withTransaction } = require('../db');
 const { getAppSettings, effectiveGroupCallCap } = require('../utils/settings');
+const { notifyIncomingCall } = require('../utils/push');
 
 const RING_SECONDS = 60;
 const MAX_PARTICIPANTS = 6;
@@ -199,6 +200,13 @@ async function createGroupCall(req, res) {
       );
     }
     return call.rows[0];
+  });
+  void notifyIncomingCall({
+    userIds: members.rows.map((r) => r.user_id).filter((id) => id !== req.user.id),
+    callerName: req.user.full_name,
+    kind,
+    conversationId,
+    groupName: conv.rows[0].name,
   });
   res.status(201).json({ groupCall: await shapeGroupCall(created, req.user.id) });
 }

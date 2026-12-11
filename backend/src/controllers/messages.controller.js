@@ -7,6 +7,7 @@ const { badRequest, notFound, forbidden, HttpError } = require('../utils/httpErr
 const { requireMembership } = require('./conversations.controller');
 const { getAppSettings } = require('../utils/settings');
 const { deleteStoredPhoto } = require('../utils/photoDelete');
+const { notifyNewMessage } = require('../utils/push');
 
 const PHOTO_TYPES = {
   'image/png': 'png',
@@ -170,7 +171,7 @@ async function sendMessage(req, res) {
   if (req.user.messaging_paused) {
     throw forbidden('Messaging is paused by your supervisor.', { code: 'MESSAGING_PAUSED' });
   }
-  const conv = await db.query('SELECT kind, archived FROM conversations WHERE id = $1', [id]);
+  const conv = await db.query('SELECT kind, name, archived FROM conversations WHERE id = $1', [id]);
   if (conv.rows[0] && conv.rows[0].archived) {
     throw badRequest('This group is archived. Ask an admin to restore it before messaging.');
   }
@@ -217,6 +218,17 @@ async function sendMessage(req, res) {
     [id, req.user.id, req.user.full_name, body || null, photoUrl, kind, replyToId]
   );
   await db.query('UPDATE conversations SET updated_at = now() WHERE id = $1', [id]);
+  // Web Push to the other participants. Fire-and-forget: a push failure
+  // must never fail or delay the message itself.
+  void notifyNewMessage({
+    conversationId: id,
+    conversationKind: conv.rows[0] ? conv.rows[0].kind : null,
+    conversationName: conv.rows[0] ? conv.rows[0].name : null,
+    senderId: req.user.id,
+    senderName: req.user.full_name,
+    kind,
+    body,
+  });
   const [message] = await loadMessages(id).then((all) =>
     all.filter((m) => m.id === result.rows[0].id)
   );

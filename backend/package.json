@@ -6,7 +6,8 @@
     "express": "5.3.0",
     "helmet": "8.3.0",
     "jsonwebtoken": "9.0.3",
-    "pg": "8.23.1"
+    "pg": "8.23.1",
+    "web-push": "^3.6.7"
   },
   "description": "Re-Stone Chat API (Node.js + Express + PostgreSQL) \u2014 private chat for family and class",
   "devDependencies": {
@@ -23,7 +24,7 @@
     "migrate": "node scripts/migrate.js",
     "seed": "node scripts/seed.js",
     "start": "node src/server.js",
-    "test": "node --test --test-concurrency=1 tests/auth.test.js tests/members.test.js tests/conversations.test.js tests/messages.test.js tests/photos.test.js tests/photoDelete.test.js tests/calls.test.js tests/register.test.js tests/groupCalls.test.js tests/reports.test.js tests/settings.test.js tests/admin.test.js tests/redesign3.test.js"
+    "test": "node --test --test-concurrency=1 tests/auth.test.js tests/members.test.js tests/conversations.test.js tests/messages.test.js tests/photos.test.js tests/photoDelete.test.js tests/calls.test.js tests/register.test.js tests/groupCalls.test.js tests/reports.test.js tests/settings.test.js tests/admin.test.js tests/redesign3.test.js tests/push.test.js"
   },
   "version": "1.0.0"
 }
